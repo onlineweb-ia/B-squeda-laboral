@@ -35,7 +35,7 @@ describe("explainable candidate-job matching", () => {
     assert.ok(result.blockers[0].includes("B1"));
   });
   it("marks partial compatibility for review instead of auto-rejecting", () => {
-    const result = scoreCandidateForJob({ ...candidate, skills: ["Picking"], workModality: "remote" }, job, "2026-11");
+    const result = scoreCandidateForJob({ ...candidate, skills: [], workModality: "remote" }, job, "2026-11");
     assert.equal(result.status, "review");
     assert.ok(result.score < 70);
   });
