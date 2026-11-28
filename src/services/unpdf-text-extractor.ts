@@ -13,11 +13,9 @@ export class UnpdfTextExtractor implements CvTextExtractor {
   async extract(bytes: Uint8Array): Promise<CvTextDocument> {
     // PDF.js takes ownership of its input buffer; never transfer the caller's buffer.
     const ownedBytes = new Uint8Array(bytes);
-    let document: Awaited<ReturnType<typeof getDocumentProxy>> | undefined;
 
     try {
-      document = await getDocumentProxy(ownedBytes, {
-        isEvalSupported: false,
+      const document = await getDocumentProxy(ownedBytes, {
         maxImageSize: MAX_PDF_IMAGE_PIXELS
       });
 
@@ -43,10 +41,6 @@ export class UnpdfTextExtractor implements CvTextExtractor {
       }
       // Avoid returning parser internals or PDF content in public error messages.
       throw new Error("CV_PDF_PARSE_FAILED");
-    } finally {
-      if (document) {
-        await document.destroy().catch(() => undefined);
-      }
     }
   }
 }
