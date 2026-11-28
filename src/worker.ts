@@ -253,6 +253,9 @@ async function uploadCv(request: Request, env: WorkerEnv): Promise<Response> {
 
   const deps = workflowDependencies(env);
   if (!deps) return json({ error: "SERVICE_NOT_READY" }, 503);
+  await env.DB.prepare(
+    "INSERT INTO candidate_consents (id, candidate_id, purpose, policy_version, granted_at) VALUES (?, ?, 'cv_storage_and_extraction', ?, ?)"
+  ).bind(crypto.randomUUID(), candidate.candidate_id, AUTH_POLICY_VERSION, new Date().toISOString()).run();
   try {
     const bytes = new Uint8Array(await file.arrayBuffer());
     const saved = await saveCandidateCvDraft(candidate.candidate_id, {
@@ -261,10 +264,6 @@ async function uploadCv(request: Request, env: WorkerEnv): Promise<Response> {
       declaredSize: file.size,
       bytes
     }, deps);
-    await env.DB.prepare(
-      `INSERT INTO candidate_consents (id, candidate_id, purpose, policy_version, granted_at)
-       VALUES (?, ?, 'cv_storage_and_extraction', ?, ?)`
-    ).bind(crypto.randomUUID(), candidate.candidate_id, AUTH_POLICY_VERSION, new Date().toISOString()).run();
     return json({ status: saved.status, cv: saved }, 201);
   } catch (error) {
     const code = error instanceof Error ? error.message : "";
