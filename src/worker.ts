@@ -9,6 +9,7 @@ import { UnpdfTextExtractor } from "./services/unpdf-text-extractor.js";
 import { ConservativeCvFieldParser } from "./services/conservative-cv-field-parser.js";
 import { saveCandidateCvDraft, type CandidateCvWorkflowDependencies } from "./services/candidate-cv-storage.js";
 import type { CvFieldParser, CvTextExtractor } from "./domain/cv.js";
+import { mergeCandidateProfileDraft, validateCandidateProfileDraft } from "./services/candidate-profile-review.js";
 
 interface D1Result { success: boolean; meta?: { changes?: number }; }
 interface D1Statement {
@@ -16,7 +17,7 @@ interface D1Statement {
   first<T = unknown>(): Promise<T | null>;
   run(): Promise<D1Result>;
 }
-export interface D1Database { prepare(query: string): D1Statement; }
+export interface D1Database { prepare(query: string): D1Statement; batch<T = unknown>(statements: D1Statement[]): Promise<D1Result[]>; }
 export interface PrivateR2Bucket {
   put(key: string, value: Uint8Array, options: {
     httpMetadata: { contentType: "application/pdf" };
@@ -311,6 +312,55 @@ async function getCvDraft(request: Request, env: WorkerEnv): Promise<Response> {
   }
 }
 
+
+async function updateCvDraft(request: Request, env: WorkerEnv): Promise<Response> {
+  if (!env.DB) return json({ error: "SERVICE_NOT_READY" }, 503);
+  if (!validOrigin(request)) return json({ error: "ORIGIN_NOT_ALLOWED" }, 403);
+  const candidate = await currentCandidate(request, env.DB);
+  if (!candidate) return json({ error: "AUTH_REQUIRED" }, 401);
+  const body = await readJson(request);
+  if (!body || !body.profile || typeof body.profile !== "object" || Array.isArray(body.profile)) return json({ error: "INVALID_PROFILE" }, 400);
+  const draft = await env.DB.prepare(`SELECT id, suggested_profile_json, source_evidence_json FROM candidate_profile_drafts WHERE candidate_id = ? AND status = 'needs_candidate_review' ORDER BY created_at DESC LIMIT 1`).bind(candidate.candidate_id).first<{id:string;suggested_profile_json:string;source_evidence_json:string}>();
+  if (!draft) return json({ error: "PROFILE_DRAFT_NOT_FOUND" }, 404);
+  let existing: Record<string, unknown>, evidence: Record<string, unknown>;
+  try { existing = JSON.parse(draft.suggested_profile_json); evidence = JSON.parse(draft.source_evidence_json); } catch { return json({ error: "PROFILE_DRAFT_UNAVAILABLE" }, 500); }
+  const merged = mergeCandidateProfileDraft(existing, body.profile);
+  if (merged.errors.length) return json({ error: "PROFILE_FIELDS_REJECTED", fields: merged.errors }, 400);
+  merged.profile.salaryCurrency = "ARS"; merged.profile.salaryPeriod = "monthly";
+  const validation = validateCandidateProfileDraft(merged.profile);
+  const now = new Date().toISOString();
+  for (const key of merged.changedFields) evidence[key] = { source: "candidate_edit", reviewedByCandidate: true, reviewedAt: now, confirmedByCandidate: false };
+  const saved = await env.DB.prepare(`UPDATE candidate_profile_drafts SET suggested_profile_json = ?, source_evidence_json = ?, missing_required_fields_json = ?, updated_at = ? WHERE id = ? AND candidate_id = ? AND status = 'needs_candidate_review'`).bind(JSON.stringify(merged.profile), JSON.stringify(evidence), JSON.stringify(validation.missingRequiredFields), now, draft.id, candidate.candidate_id).run();
+  if (!saved.success || (saved.meta?.changes ?? 1) < 1) return json({ error: "PROFILE_SAVE_FAILED" }, 500);
+  return json({ status: "saved_for_review", profile: merged.profile, missingRequiredFields: validation.missingRequiredFields, validationErrors: validation.errors });
+}
+async function confirmCandidateProfile(request: Request, env: WorkerEnv): Promise<Response> {
+  if (!env.DB) return json({ error: "SERVICE_NOT_READY" }, 503);
+  if (!validOrigin(request)) return json({ error: "ORIGIN_NOT_ALLOWED" }, 403);
+  const candidate = await currentCandidate(request, env.DB);
+  if (!candidate) return json({ error: "AUTH_REQUIRED" }, 401);
+  const body = await readJson(request);
+  if (!body || body.confirm !== true) return json({ error: "EXPLICIT_CONFIRMATION_REQUIRED" }, 400);
+  const draft = await env.DB.prepare(`SELECT id, suggested_profile_json, source_evidence_json FROM candidate_profile_drafts WHERE candidate_id = ? AND status = 'needs_candidate_review' ORDER BY created_at DESC LIMIT 1`).bind(candidate.candidate_id).first<{id:string;suggested_profile_json:string;source_evidence_json:string}>();
+  if (!draft) return json({ error: "PROFILE_DRAFT_NOT_FOUND" }, 404);
+  let profile: unknown, evidence: Record<string, unknown>;
+  try { profile = JSON.parse(draft.suggested_profile_json); evidence = JSON.parse(draft.source_evidence_json); } catch { return json({ error: "PROFILE_DRAFT_UNAVAILABLE" }, 500); }
+  const validation = validateCandidateProfileDraft(profile);
+  if (!validation.valid || !validation.normalized) return json({ error: "PROFILE_INCOMPLETE_OR_INVALID", missingRequiredFields: validation.missingRequiredFields, validationErrors: validation.errors }, 422);
+  const now = new Date().toISOString();
+  for (const key of Object.keys(validation.normalized)) evidence[key] = { source: "candidate_review", confirmedByCandidate: true, confirmedAt: now };
+  const results = await env.DB.batch([
+    env.DB.prepare("UPDATE candidates SET full_name = ?, city = ?, province = ?, profile_json = ?, updated_at = ? WHERE id = ?")
+      .bind(validation.normalized.fullName, validation.normalized.city, validation.normalized.province, JSON.stringify(validation.normalized), now, candidate.candidate_id),
+    env.DB.prepare(`UPDATE candidate_profile_drafts SET source_evidence_json = ?, missing_required_fields_json = '[]', status = 'confirmed', confirmed_at = ?, updated_at = ? WHERE id = ? AND candidate_id = ? AND status = 'needs_candidate_review'`)
+      .bind(JSON.stringify(evidence), now, now, draft.id, candidate.candidate_id)
+  ]);
+  if (results.length !== 2 || results.some(result => !result.success) || (results[1].meta?.changes ?? 0) < 1) {
+    return json({ error: "PROFILE_CONFIRMATION_FAILED" }, 409);
+  }
+  return json({ status: "confirmed", profile: validation.normalized });
+}
+
 export async function handleRequest(request: Request, env: WorkerEnv): Promise<Response> {
   const url = new URL(request.url);
   if ((url.pathname === "/" || url.pathname === "/candidato") && request.method === "GET" && env.ASSETS) {
@@ -340,7 +390,12 @@ export async function handleRequest(request: Request, env: WorkerEnv): Promise<R
     return request.method === "POST" ? uploadCv(request, env) : json({ error: "METHOD_NOT_ALLOWED" }, 405);
   }
   if (url.pathname === "/api/cv/draft") {
-    return request.method === "GET" ? getCvDraft(request, env) : json({ error: "METHOD_NOT_ALLOWED" }, 405);
+    if (request.method === "GET") return getCvDraft(request, env);
+    if (request.method === "PUT") return updateCvDraft(request, env);
+    return json({ error: "METHOD_NOT_ALLOWED" }, 405);
+  }
+  if (url.pathname === "/api/profile/confirm") {
+    return request.method === "POST" ? confirmCandidateProfile(request, env) : json({ error: "METHOD_NOT_ALLOWED" }, 405);
   }
   return json({ error: "NOT_FOUND" }, 404);
 }

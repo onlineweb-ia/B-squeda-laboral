@@ -52,3 +52,19 @@ test("candidate portal is served through the same-origin assets binding", async 
   assert.equal(response.status, 200);
   assert.match(await response.text(), /Mi perfil laboral/);
 });
+
+test("profile editing and confirmation require an authenticated same-origin session", async () => {
+  const DB = { prepare() { return { bind() { return this; }, async first() { return null; }, async run() { return { success: true }; } }; } };
+  const edit = await worker.fetch(req("/api/cv/draft", "PUT",
+    JSON.stringify({ profile: { fullName: "Ana Pérez" } }),
+    { "content-type": "application/json" }), { DB });
+  assert.equal(edit.status, 401);
+  const confirm = await worker.fetch(req("/api/profile/confirm", "POST",
+    JSON.stringify({ confirm: true }),
+    { "content-type": "application/json" }), { DB });
+  assert.equal(confirm.status, 401);
+  const wrongOrigin = await worker.fetch(req("/api/profile/confirm", "POST",
+    JSON.stringify({ confirm: true }),
+    { "content-type": "application/json", origin: "https://attacker.example" }), { DB });
+  assert.equal(wrongOrigin.status, 403);
+});
