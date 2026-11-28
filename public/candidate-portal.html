@@ -92,6 +92,18 @@ footer{color:var(--muted);font-size:12px;text-align:center;margin-top:24px}
     </form>
     <p class="muted" id="missing-fields"></p><div id="profile-message" aria-live="polite"></div>
   </div>
+  <section class="card" id="privacy-tools">
+    <h2>Tus datos personales</h2>
+    <p>Podés descargar una copia de la información de tu cuenta y tus CV. También podés solicitar la eliminación de la cuenta y de los datos almacenados.</p>
+    <div class="actions"><button id="export-data" class="secondary" type="button">Descargar mis datos</button></div>
+    <div id="export-message" aria-live="polite"></div>
+    <div id="cv-downloads"></div>
+    <hr style="border:0;border-top:1px solid var(--line);margin:22px 0">
+    <h2 style="color:var(--danger)">Eliminar mi cuenta</h2>
+    <p>Se eliminarán tu perfil, CV guardados, historial y datos asociados. Si una limpieza del almacenamiento falla, la solicitud queda pendiente y podés reintentarla desde aquí. Esta acción no retira postulaciones que ya hayas enviado a empleadores externos.</p>
+    <div class="actions"><button id="delete-account" type="button" style="background:var(--danger)">Eliminar mi cuenta y mis datos</button></div>
+    <div id="delete-message" aria-live="polite"></div>
+  </section>
 </section>
 <footer>No compartas contraseñas. El sistema no envía postulaciones automáticamente en esta etapa.</footer>
 </main>
@@ -128,6 +140,9 @@ function collectProfile(){
 }
 $("profile-form").onsubmit=async e=>{e.preventDefault();try{const d=await api("/api/cv/draft",{method:"PUT",headers:{"content-type":"application/json"},body:JSON.stringify({profile:collectProfile()})});populateEditor(d.profile);$("missing-fields").textContent=(d.missingRequiredFields||[]).length?"Faltan campos: "+d.missingRequiredFields.join(", "):"Campos obligatorios completos. Revisá todo antes de confirmar.";message($("profile-message"),"Cambios guardados. El perfil todavía no está confirmado.");}catch(err){message($("profile-message"),err.message,true)}};
 $("confirm-profile").onclick=async()=>{if(!window.confirm("¿Revisaste todos los datos y confirmás que son correctos?"))return;try{await api("/api/profile/confirm",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({confirm:true})});message($("profile-message"),"Perfil confirmado.");$("confirm-profile").disabled=true;}catch(err){message($("profile-message"),err.message,true)}};
+$("export-data").onclick=async()=>{try{const data=await api("/api/privacy/export");const blob=new Blob([JSON.stringify(data,null,2)],{type:"application/json"});const url=URL.createObjectURL(blob);const link=document.createElement("a");link.href=url;link.download="mis-datos-laborales.json";link.click();URL.revokeObjectURL(url);const list=$("cv-downloads");list.innerHTML="";for(const cv of data.cvDocuments||[]){if(cv.deleted_at)continue;const a=document.createElement("a");a.href=cv.downloadPath;a.textContent="Descargar CV: "+(cv.original_file_name||"archivo PDF");a.style.display="block";a.style.marginTop="8px";list.append(a)}message($("export-message"),"Descarga preparada. Los CV originales aparecen debajo si tenés archivos guardados.");}catch(err){message($("export-message"),err.message,true)}};
+$("delete-account").onclick=async()=>{if(!window.confirm("Esta acción elimina tu cuenta, tus CV guardados y los datos asociados. No se puede deshacer. ¿Confirmás que querés eliminar todo?"))return;$("delete-account").disabled=true;try{const result=await api("/api/privacy/delete",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({confirm:true})});message($("delete-message"),"Tu cuenta y los datos almacenados fueron eliminados.");showAuth();}catch(err){message($("delete-message"),err.message+" Si la solicitud quedó pendiente, podés volver a intentar la eliminación desde esta pantalla.",true)}finally{$("delete-account").disabled=false}};
+
 
 function renderDraft(draft){$("draft").classList.remove("hidden");populateEditor(draft.suggestedProfile||{});const fields=$("draft-fields");fields.innerHTML="";const profile=draft.suggestedProfile||{};for(const [key,value] of Object.entries(profile)){const wrap=document.createElement("div");wrap.className="field";const title=document.createElement("strong");title.textContent=labels[key]||key;const val=document.createElement("span");val.textContent=Array.isArray(value)?value.join(", "):String(value);wrap.append(title,val);const evidence=draft.sourceEvidence?.[key];if(evidence){const note=document.createElement("small");note.className="muted";note.textContent="Página "+evidence.page+" · dato extraído, pendiente de confirmación";wrap.append(note)}fields.append(wrap)}
 const missing=draft.missingRequiredFields||[];$("missing-fields").textContent=missing.length?"Todavía faltan datos para completar tu perfil: "+missing.map(k=>labels[k]||k).join(", "):"El borrador contiene los campos requeridos detectados."}
