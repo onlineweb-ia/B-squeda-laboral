@@ -84,12 +84,13 @@ export async function saveCandidateCvDraft(
       `INSERT INTO cv_documents
        (id, candidate_id, r2_key, original_file_name, content_type, size_bytes, sha256,
         status, created_at, updated_at, extracted_fields_json)
-       VALUES (?, ?, ?, ?, 'application/pdf', ?, ?, 'needs_review', ?, ?, ?)`
+       SELECT ?, ?, ?, ?, 'application/pdf', ?, ?, 'needs_review', ?, ?, ?
+       WHERE EXISTS (SELECT 1 FROM candidates WHERE id = ? AND deletion_status = 'active')`
     ).bind(
       documentId, candidateId, r2Key, safeFileName(upload.fileName),
-      upload.bytes.byteLength, sha256, now, now, JSON.stringify(cvDraft.fields)
+      upload.bytes.byteLength, sha256, now, now, JSON.stringify(cvDraft.fields), candidateId
     ).run();
-    if (!documentInsert.success) throw new Error("CV_DOCUMENT_PERSIST_FAILED");
+    if (!documentInsert.success || (documentInsert.meta?.changes ?? 0) < 1) throw new Error("CV_DOCUMENT_PERSIST_FAILED");
     documentRowStored = true;
 
     const profileInsert = await dependencies.db.prepare(
