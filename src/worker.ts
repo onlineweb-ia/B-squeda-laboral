@@ -453,7 +453,10 @@ async function exportCandidateData(request: Request, env: WorkerEnv): Promise<Re
       exportedAt: new Date().toISOString(),
       account,
       consents: consents.results ?? [],
-      cvDocuments: documents.results ?? [],
+      cvDocuments: (documents.results ?? []).map((document) => ({
+        ...document,
+        downloadPath: `/api/privacy/cv/${document.id}`
+      })),
       profileDrafts: (drafts.results ?? []).map((draft) => ({
         ...draft,
         suggestedProfile: parseJsonField(draft.suggested_profile_json),
@@ -490,7 +493,8 @@ async function downloadCandidateCv(request: Request, env: WorkerEnv, documentId:
     const object = await env.CV_BUCKET.get(document.r2_key);
     if (!object) return json({ error: "CV_NOT_FOUND" }, 404);
     const safeName = document.original_file_name.replace(/[^a-zA-Z0-9._-]/g, "_").slice(0, 120) || "candidate-cv.pdf";
-    return new Response(object.arrayBuffer(), {
+    const bytes = await object.arrayBuffer();
+    return new Response(bytes, {
       status: 200,
       headers: {
         "content-type": "application/pdf",
