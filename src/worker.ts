@@ -24,6 +24,7 @@ export interface PrivateR2Bucket {
     customMetadata: { candidateId: string; documentId: string; sha256: string };
   }): Promise<unknown>;
   delete(key: string): Promise<unknown>;
+  get?(key: string): Promise<{ arrayBuffer(): Promise<ArrayBuffer> } | null>;
 }
 export interface WorkerEnv {
   DB?: D1Database;
@@ -406,6 +407,103 @@ async function confirmCandidateProfile(request: Request, env: WorkerEnv): Promis
   return json({ status: "confirmed", profile: validation.normalized });
 }
 
+async function exportCandidateData(request: Request, env: WorkerEnv): Promise<Response> {
+  if (!env.DB) return json({ error: "SERVICE_NOT_READY" }, 503);
+  const candidate = await currentCandidate(request, env.DB);
+  if (!candidate) return json({ error: "AUTH_REQUIRED" }, 401);
+
+  try {
+    const account = await env.DB.prepare(
+      "SELECT id, email, full_name, city, province, profile_json, created_at, updated_at FROM candidates WHERE id = ? LIMIT 1"
+    ).bind(candidate.candidate_id).first<Record<string, unknown>>();
+    if (!account) return json({ error: "ACCOUNT_NOT_FOUND" }, 404);
+
+    const [consents, documents, drafts, applications, auditEvents] = await Promise.all([
+      env.DB.prepare(
+        "SELECT purpose, policy_version, granted_at, revoked_at FROM candidate_consents WHERE candidate_id = ? ORDER BY granted_at"
+      ).bind(candidate.candidate_id).all<Record<string, unknown>>(),
+      env.DB.prepare(
+        "SELECT id, original_file_name, content_type, size_bytes, sha256, status, created_at, updated_at, deleted_at FROM cv_documents WHERE candidate_id = ? ORDER BY created_at"
+      ).bind(candidate.candidate_id).all<Record<string, unknown>>(),
+      env.DB.prepare(
+        "SELECT id, cv_document_id, suggested_profile_json, source_evidence_json, missing_required_fields_json, status, created_at, updated_at, confirmed_at FROM candidate_profile_drafts WHERE candidate_id = ? ORDER BY created_at"
+      ).bind(candidate.candidate_id).all<Record<string, unknown>>(),
+      env.DB.prepare(
+        `SELECT a.id, a.job_id, a.status, a.match_score, a.cv_version, a.submitted_at, a.created_at, a.updated_at,
+          j.title AS job_title, j.company AS job_company, j.location AS job_location, j.url AS job_url
+         FROM applications a JOIN jobs j ON j.id = a.job_id
+         WHERE a.candidate_id = ? ORDER BY a.created_at`
+      ).bind(candidate.candidate_id).all<Record<string, unknown>>(),
+      env.DB.prepare(
+        "SELECT event_type, actor, details_json, created_at FROM audit_events WHERE candidate_id = ? ORDER BY created_at"
+      ).bind(candidate.candidate_id).all<Record<string, unknown>>()
+    ]);
+
+    const applicationRows = applications.results ?? [];
+    const evidence = await Promise.all(applicationRows.map(async (application) => {
+      const rows = await env.DB!.prepare(
+        "SELECT evidence_kind, evidence_reference, captured_at FROM application_evidence WHERE application_id = ? ORDER BY captured_at"
+      ).bind(application.id).all<Record<string, unknown>>();
+      return { applicationId: application.id, items: rows.results ?? [] };
+    }));
+
+    return json({
+      exportVersion: 1,
+      exportedAt: new Date().toISOString(),
+      account,
+      consents: consents.results ?? [],
+      cvDocuments: documents.results ?? [],
+      profileDrafts: (drafts.results ?? []).map((draft) => ({
+        ...draft,
+        suggestedProfile: parseJsonField(draft.suggested_profile_json),
+        sourceEvidence: parseJsonField(draft.source_evidence_json),
+        missingRequiredFields: parseJsonField(draft.missing_required_fields_json)
+      })),
+      applications: applicationRows,
+      applicationEvidence: evidence,
+      auditEvents: (auditEvents.results ?? []).map((event) => ({
+        ...event,
+        details: parseJsonField(event.details_json)
+      }))
+    });
+  } catch {
+    return json({ error: "DATA_EXPORT_FAILED" }, 500);
+  }
+}
+
+function parseJsonField(value: unknown): unknown {
+  if (typeof value !== "string") return null;
+  try { return JSON.parse(value); } catch { return null; }
+}
+
+async function downloadCandidateCv(request: Request, env: WorkerEnv, documentId: string): Promise<Response> {
+  if (!env.DB || !env.CV_BUCKET?.get) return json({ error: "SERVICE_NOT_READY" }, 503);
+  const candidate = await currentCandidate(request, env.DB);
+  if (!candidate) return json({ error: "AUTH_REQUIRED" }, 401);
+  const document = await env.DB.prepare(
+    "SELECT r2_key, original_file_name FROM cv_documents WHERE id = ? AND candidate_id = ? AND deleted_at IS NULL LIMIT 1"
+  ).bind(documentId, candidate.candidate_id).first<{ r2_key: string; original_file_name: string }>();
+  if (!document) return json({ error: "CV_NOT_FOUND" }, 404);
+
+  try {
+    const object = await env.CV_BUCKET.get(document.r2_key);
+    if (!object) return json({ error: "CV_NOT_FOUND" }, 404);
+    const safeName = document.original_file_name.replace(/[^a-zA-Z0-9._-]/g, "_").slice(0, 120) || "candidate-cv.pdf";
+    return new Response(object.arrayBuffer(), {
+      status: 200,
+      headers: {
+        "content-type": "application/pdf",
+        "content-disposition": `attachment; filename="${safeName}"`,
+        "cache-control": "no-store",
+        "x-content-type-options": "nosniff",
+        "referrer-policy": "no-referrer"
+      }
+    });
+  } catch {
+    return json({ error: "CV_DOWNLOAD_FAILED" }, 500);
+  }
+}
+
 export async function handleRequest(request: Request, env: WorkerEnv): Promise<Response> {
   const url = new URL(request.url);
   if ((url.pathname === "/" || url.pathname === "/candidato") && request.method === "GET" && env.ASSETS) {
@@ -421,6 +519,13 @@ export async function handleRequest(request: Request, env: WorkerEnv): Promise<R
       await env.DB.prepare("SELECT 1 AS ready").first();
       return json({ status: "ready" });
     } catch { return json({ status: "not_ready" }, 503); }
+  }
+  if (url.pathname === "/api/privacy/export") {
+    return request.method === "GET" ? exportCandidateData(request, env) : json({ error: "METHOD_NOT_ALLOWED" }, 405);
+  }
+  const cvDownloadMatch = url.pathname.match(/^\/api\/privacy\/cv\/([A-Za-z0-9_-]{16,80})$/);
+  if (cvDownloadMatch) {
+    return request.method === "GET" ? downloadCandidateCv(request, env, cvDownloadMatch[1]) : json({ error: "METHOD_NOT_ALLOWED" }, 405);
   }
   if (url.pathname === "/api/auth/register") {
     return request.method === "POST" ? register(request, env) : json({ error: "METHOD_NOT_ALLOWED" }, 405);
