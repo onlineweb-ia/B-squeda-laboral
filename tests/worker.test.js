@@ -31,8 +31,9 @@ test("readiness checks D1 and does not expose database errors", async () => {
   const brokenDb = { prepare() { return { async first() { throw new Error("private database detail"); } }; } };
   const failed = await handleRequest(request("/ready"), { DB: brokenDb });
   assert.equal(failed.status, 503);
-  assert.deepEqual(await failed.json(), { status: "not_ready" });
-  assert.doesNotMatch(await failed.text(), /private database detail/);
+  const failedBody = await failed.text();
+  assert.equal(failedBody, JSON.stringify({ status: "not_ready" }));
+  assert.doesNotMatch(failedBody, /private database detail/);
 });
 
 test("unknown routes and unsupported methods are rejected", async () => {
