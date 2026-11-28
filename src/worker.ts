@@ -17,7 +17,7 @@ interface D1Statement {
   first<T = unknown>(): Promise<T | null>;
   run(): Promise<D1Result>;
 }
-export interface D1Database { prepare(query: string): D1Statement; }
+export interface D1Database { prepare(query: string): D1Statement; batch<T = unknown>(statements: D1Statement[]): Promise<D1Result[]>; }
 export interface PrivateR2Bucket {
   put(key: string, value: Uint8Array, options: {
     httpMetadata: { contentType: "application/pdf" };
@@ -349,10 +349,15 @@ async function confirmCandidateProfile(request: Request, env: WorkerEnv): Promis
   if (!validation.valid || !validation.normalized) return json({ error: "PROFILE_INCOMPLETE_OR_INVALID", missingRequiredFields: validation.missingRequiredFields, validationErrors: validation.errors }, 422);
   const now = new Date().toISOString();
   for (const key of Object.keys(validation.normalized)) evidence[key] = { source: "candidate_review", confirmedByCandidate: true, confirmedAt: now };
-  const updateCandidate = await env.DB.prepare("UPDATE candidates SET full_name = ?, city = ?, province = ?, profile_json = ?, updated_at = ? WHERE id = ?").bind(validation.normalized.fullName, validation.normalized.city, validation.normalized.province, JSON.stringify(validation.normalized), now, candidate.candidate_id).run();
-  if (!updateCandidate.success) return json({ error: "PROFILE_PERSISTENCE_FAILED" }, 500);
-  const updateDraft = await env.DB.prepare(`UPDATE candidate_profile_drafts SET source_evidence_json = ?, missing_required_fields_json = '[]', status = 'confirmed', confirmed_at = ?, updated_at = ? WHERE id = ? AND candidate_id = ? AND status = 'needs_candidate_review'`).bind(JSON.stringify(evidence), now, now, draft.id, candidate.candidate_id).run();
-  if (!updateDraft.success || (updateDraft.meta?.changes ?? 1) < 1) return json({ error: "PROFILE_CONFIRMATION_FAILED" }, 409);
+  const results = await env.DB.batch([
+    env.DB.prepare("UPDATE candidates SET full_name = ?, city = ?, province = ?, profile_json = ?, updated_at = ? WHERE id = ?")
+      .bind(validation.normalized.fullName, validation.normalized.city, validation.normalized.province, JSON.stringify(validation.normalized), now, candidate.candidate_id),
+    env.DB.prepare(`UPDATE candidate_profile_drafts SET source_evidence_json = ?, missing_required_fields_json = '[]', status = 'confirmed', confirmed_at = ?, updated_at = ? WHERE id = ? AND candidate_id = ? AND status = 'needs_candidate_review'`)
+      .bind(JSON.stringify(evidence), now, now, draft.id, candidate.candidate_id)
+  ]);
+  if (results.length !== 2 || results.some(result => !result.success) || (results[1].meta?.changes ?? 0) < 1) {
+    return json({ error: "PROFILE_CONFIRMATION_FAILED" }, 409);
+  }
   return json({ status: "confirmed", profile: validation.normalized });
 }
 
