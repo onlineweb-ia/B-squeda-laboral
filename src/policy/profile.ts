@@ -56,6 +56,7 @@ export function validateCandidateProfile(input: unknown): ProfileValidationResul
   if (!province || province.length > 100) errors.push("PROVINCE_INVALID");
   if (targetRoles.length < 1 || (Array.isArray(raw.targetRoles) && raw.targetRoles.length > 10) ||
       (Array.isArray(raw.targetRoles) && raw.targetRoles.some((v) => typeof v !== "string" || v.trim().length > 80))) errors.push("TARGET_ROLES_INVALID");
+  if (raw.preferredLocations !== undefined && !Array.isArray(raw.preferredLocations)) errors.push("PREFERRED_LOCATIONS_INVALID");
   if (Array.isArray(raw.preferredLocations) && (raw.preferredLocations.length > 20 ||
       raw.preferredLocations.some((v) => typeof v !== "string" || v.trim().length > 100))) errors.push("PREFERRED_LOCATIONS_INVALID");
   if (!ALLOWED_MODALITIES.has(workModality)) errors.push("WORK_MODALITY_INVALID");
@@ -64,7 +65,9 @@ export function validateCandidateProfile(input: unknown): ProfileValidationResul
   if (typeof hasExperience !== "boolean") errors.push("EXPERIENCE_FLAG_INVALID");
   if (experienceSummary.length > 4000) errors.push("EXPERIENCE_SUMMARY_TOO_LONG");
   if (educationSummary.length > 3000) errors.push("EDUCATION_SUMMARY_TOO_LONG");
+  if (raw.skills !== undefined && !Array.isArray(raw.skills)) errors.push("SKILLS_INVALID");
   if (Array.isArray(raw.skills) && (raw.skills.length > 40 || raw.skills.some((v) => typeof v !== "string" || v.trim().length > 80))) errors.push("SKILLS_INVALID");
+  if (raw.licenses !== undefined && !Array.isArray(raw.licenses)) errors.push("LICENSES_INVALID");
   if (Array.isArray(raw.licenses) && (raw.licenses.length > 20 || raw.licenses.some((v) => typeof v !== "string" || v.trim().length > 100))) errors.push("LICENSES_INVALID");
   if (typeof salaryNegotiable !== "boolean") errors.push("SALARY_NEGOTIABLE_INVALID");
   if (salaryExpectation !== undefined && salaryExpectation !== null &&
