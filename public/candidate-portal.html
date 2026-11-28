@@ -39,7 +39,7 @@ footer{color:var(--muted);font-size:12px;text-align:center;margin-top:24px}
     <label for="name">Nombre y apellido</label><input id="name" name="fullName" type="text" maxlength="120" autocomplete="name" required>
     <label for="reg-email">Correo electrónico</label><input id="reg-email" name="email" type="email" maxlength="254" autocomplete="email" required>
     <label for="reg-password">Contraseña</label><input id="reg-password" name="password" type="password" minlength="12" maxlength="128" autocomplete="new-password" required>
-    <label class="check"><input id="data-policy" type="checkbox" required><span>Acepto el tratamiento de los datos necesarios para crear y administrar mi cuenta. Puedo solicitar su eliminación.</span></label>
+    <label class="check"><input id="data-policy" type="checkbox" required><span>Acepto el tratamiento de mis datos para crear y administrar mi cuenta y preparar mi perfil laboral.</span></label>
     <div class="actions"><button type="submit">Crear mi cuenta</button></div>
   </form>
   <form id="login-form" class="hidden">
@@ -83,7 +83,8 @@ $("register-form").onsubmit=async e=>{e.preventDefault();const f=new FormData(e.
 $("login-form").onsubmit=async e=>{e.preventDefault();const f=new FormData(e.currentTarget);try{await api("/api/auth/login",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({email:f.get("email"),password:f.get("password")})});showWorkspace()}catch(err){message($("auth-message"),err.message,true)}};
 $("logout").onclick=async()=>{try{await api("/api/auth/logout",{method:"POST"});showAuth()}catch(err){message($("upload-message"),err.message,true)}};
 $("upload-form").onsubmit=async e=>{e.preventDefault();const file=$("cv-file").files[0];if(!file)return;const form=new FormData();form.append("cv",file);form.append("consent",String($("cv-consent").checked));$("upload-button").disabled=true;try{const data=await api("/api/cv/upload",{method:"POST",body:form});message($("upload-message"),"CV procesado. Revisá el borrador que aparece debajo.");renderDraft(data.cv)}catch(err){message($("upload-message"),err.message,true)}finally{$("upload-button").disabled=false}};
-async function loadDraft(){try{const data=await api("/api/cv/draft");if(data.profileDraft)renderDraft(data.profileDraft);else $("draft").classList.add("hidden")}catch(err){if(err.message==="AUTH_REQUIRED")showAuth();else message($("upload-message"),err.message,true)}}
+async function loadDraft(){try{const data=await api("/api/cv/draft");showWorkspace();if(data.profileDraft)renderDraft(data.profileDraft);else $("draft").classList.add("hidden")}catch(err){showAuth()}}
+loadDraft();
 function renderDraft(draft){$("draft").classList.remove("hidden");const fields=$("draft-fields");fields.innerHTML="";const profile=draft.suggestedProfile||{};for(const [key,value] of Object.entries(profile)){const wrap=document.createElement("div");wrap.className="field";const title=document.createElement("strong");title.textContent=labels[key]||key;const val=document.createElement("span");val.textContent=Array.isArray(value)?value.join(", "):String(value);wrap.append(title,val);const evidence=draft.sourceEvidence?.[key];if(evidence){const note=document.createElement("small");note.className="muted";note.textContent="Página "+evidence.page+" · dato extraído, pendiente de confirmación";wrap.append(note)}fields.append(wrap)}
 const missing=draft.missingRequiredFields||[];$("missing-fields").textContent=missing.length?"Todavía faltan datos para completar tu perfil: "+missing.map(k=>labels[k]||k).join(", "):"El borrador contiene los campos requeridos detectados."}
 </script>
