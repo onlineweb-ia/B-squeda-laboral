@@ -365,9 +365,10 @@ async function createManualProfileDraft(request: Request, env: WorkerEnv): Promi
     `INSERT INTO candidate_profile_drafts
      (id, candidate_id, cv_document_id, suggested_profile_json, source_evidence_json,
       missing_required_fields_json, status, created_at, updated_at)
-     VALUES (?, ?, NULL, '{}', '{}', ?, 'needs_candidate_review', ?, ?)`
-  ).bind(id, candidate.candidate_id, JSON.stringify(missing), now, now).run();
-  if (!inserted.success) return json({ error: "PROFILE_DRAFT_CREATE_FAILED" }, 500);
+     SELECT ?, ?, NULL, '{}', '{}', ?, 'needs_candidate_review', ?, ?
+     WHERE EXISTS (SELECT 1 FROM candidates WHERE id = ? AND deletion_status = 'active')`
+  ).bind(id, candidate.candidate_id, JSON.stringify(missing), now, now, candidate.candidate_id).run();
+  if (!inserted.success || (inserted.meta?.changes ?? 0) < 1) return json({ error: "PROFILE_DRAFT_CREATE_FAILED" }, 409);
   return json({ status: "needs_candidate_review", profileDraft: {
     id, cvDocumentId: null, suggestedProfile: {}, sourceEvidence: {},
     missingRequiredFields: missing, createdAt: now, updatedAt: now
@@ -391,7 +392,8 @@ async function updateCvDraft(request: Request, env: WorkerEnv): Promise<Response
   const validation = validateCandidateProfileDraft(merged.profile);
   const now = new Date().toISOString();
   for (const key of merged.changedFields) evidence[key] = { source: "candidate_edit", reviewedByCandidate: true, reviewedAt: now, confirmedByCandidate: false };
-  const saved = await env.DB.prepare(`UPDATE candidate_profile_drafts SET suggested_profile_json = ?, source_evidence_json = ?, missing_required_fields_json = ?, updated_at = ? WHERE id = ? AND candidate_id = ? AND status = 'needs_candidate_review'`).bind(JSON.stringify(merged.profile), JSON.stringify(evidence), JSON.stringify(validation.missingRequiredFields), now, draft.id, candidate.candidate_id).run();
+  const saved = await env.DB.prepare(`UPDATE candidate_profile_drafts SET suggested_profile_json = ?, source_evidence_json = ?, missing_required_fields_json = ?, updated_at = ? WHERE id = ? AND candidate_id = ? AND status = 'needs_candidate_review'
+    AND EXISTS (SELECT 1 FROM candidates WHERE id = ? AND deletion_status = 'active')`).bind(JSON.stringify(merged.profile), JSON.stringify(evidence), JSON.stringify(validation.missingRequiredFields), now, draft.id, candidate.candidate_id, candidate.candidate_id).run();
   if (!saved.success || (saved.meta?.changes ?? 1) < 1) return json({ error: "PROFILE_SAVE_FAILED" }, 500);
   return json({ status: "saved_for_review", profile: merged.profile, missingRequiredFields: validation.missingRequiredFields, validationErrors: validation.errors });
 }
@@ -413,10 +415,12 @@ async function confirmCandidateProfile(request: Request, env: WorkerEnv): Promis
   const results = await env.DB.batch([
     env.DB.prepare("UPDATE candidates SET full_name = ?, city = ?, province = ?, profile_json = ?, updated_at = ? WHERE id = ?")
       .bind(validation.normalized.fullName, validation.normalized.city, validation.normalized.province, JSON.stringify(validation.normalized), now, candidate.candidate_id),
-    env.DB.prepare(`UPDATE candidate_profile_drafts SET source_evidence_json = ?, missing_required_fields_json = '[]', status = 'confirmed', confirmed_at = ?, updated_at = ? WHERE id = ? AND candidate_id = ? AND status = 'needs_candidate_review'`)
-      .bind(JSON.stringify(evidence), now, now, draft.id, candidate.candidate_id)
+    env.DB.prepare(`UPDATE candidate_profile_drafts SET source_evidence_json = ?, missing_required_fields_json = '[]', status = 'confirmed', confirmed_at = ?, updated_at = ? WHERE id = ? AND candidate_id = ? AND status = 'needs_candidate_review'
+      AND EXISTS (SELECT 1 FROM candidates WHERE id = ? AND deletion_status = 'active')`)
+      .bind(JSON.stringify(evidence), now, now, draft.id, candidate.candidate_id, candidate.candidate_id)
   ]);
-  if (results.length !== 2 || results.some(result => !result.success) || (results[1].meta?.changes ?? 0) < 1) {
+  if (results.length !== 2 || results.some(result => !result.success) ||
+      (results[0].meta?.changes ?? 0) < 1 || (results[1].meta?.changes ?? 0) < 1) {
     return json({ error: "PROFILE_CONFIRMATION_FAILED" }, 409);
   }
   return json({ status: "confirmed", profile: validation.normalized });
