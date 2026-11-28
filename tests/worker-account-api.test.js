@@ -187,9 +187,9 @@ test("candidate deletion stays pending on R2 failure and safely completes on ret
         },
         async run() {
           queries.push(sql);
-          if (sql.includes("UPDATE candidate_deletion_requests SET failure_code")) {
-            state.failureCode = this.values[0];
-          }
+          if (sql.includes("failure_code = 'storage_binding_unavailable'")) state.failureCode = "storage_binding_unavailable";
+          if (sql.includes("failure_code = 'storage_cleanup_failed'")) state.failureCode = "storage_cleanup_failed";
+          if (sql.includes("failure_code = 'database_cleanup_failed'")) state.failureCode = "database_cleanup_failed";
           return { success: true, meta: { changes: 1 } };
         }
       };
