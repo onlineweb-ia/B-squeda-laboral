@@ -7,13 +7,13 @@ import type {
 import { validateCvUpload } from "../policy/cv-upload.js";
 
 function normalizeEvidenceText(value: string): string {
-  return value.normalize("NFD").replace(/[\\u0300-\\u036f]/g, "")
+  return value.normalize("NFD").replace(/[\u0300-\u036f]/g, "")
     .toLocaleLowerCase("es-AR").replace(/[^a-z0-9]+/g, " ").trim();
 }
 
 function valueIsGrounded(value: string | string[] | number, evidence: string): boolean {
   if (typeof value === "number") {
-    return Number.isFinite(value) && evidence.replace(/\\D/g, "").includes(String(value));
+    return Number.isFinite(value) && evidence.replace(/\D/g, "").includes(String(value));
   }
   const values = Array.isArray(value) ? value : [value];
   const normalizedEvidence = normalizeEvidenceText(evidence);
