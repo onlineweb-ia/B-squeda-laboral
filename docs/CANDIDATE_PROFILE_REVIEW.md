@@ -13,3 +13,9 @@ La interfaz permite completar contacto, puestos, localidades, modalidad, jornada
 - No incluye recuperación de contraseña, verificación de email, exportación ni eliminación.
 - No existe todavía flujo de búsqueda de vacantes.
 - No desplegar hasta completar revisión de privacidad, medir CPU en Workers Free y probar en runtime real.
+
+## Controles reforzados
+- Guardar cambios no marca los datos como confirmados: la evidencia registra revisión del candidato y mantiene `confirmedByCandidate: false`.
+- Solo la acción explícita de confirmación cambia esa marca a `true`.
+- La escritura del perfil principal y el cambio de estado del borrador se ejecutan en un único lote transaccional D1.
+- Las rutas de edición y confirmación requieren sesión válida y validación estricta del origen.
