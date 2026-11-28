@@ -6,21 +6,21 @@ import type {
   WorkExperience
 } from "../domain/candidate.js";
 
-const EMAIL_RE = /^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/;
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const ALLOWED_MODALITIES = new Set(["onsite", "hybrid", "remote", "any"]);
 const ALLOWED_SCHEDULES = new Set(["full_time", "part_time", "shift", "weekends", "any"]);
 const ALLOWED_AVAILABILITY = new Set(["immediate", "within_15_days", "within_30_days", "negotiable"]);
 const ALLOWED_LANGUAGE_LEVELS = new Set(["basic", "intermediate", "advanced", "native"]);
 const ALLOWED_EDUCATION_STATUS = new Set(["completed", "in_progress", "incomplete"]);
-const MONTH_RE = /^\\d{4}-(0[1-9]|1[0-2])$/;
+const MONTH_RE = /^\d{4}-(0[1-9]|1[0-2])$/;
 
 function clean(value: unknown): string {
-  return typeof value === "string" ? value.trim().replace(/\\s+/g, " ") : "";
+  return typeof value === "string" ? value.trim().replace(/\s+/g, " ") : "";
 }
 function stringList(value: unknown, maxItems: number, maxLength: number): string[] {
   if (!Array.isArray(value)) return [];
   return [...new Set(value.filter((item): item is string => typeof item === "string")
-    .map((item) => item.trim().replace(/\\s+/g, " "))
+    .map((item) => item.trim().replace(/\s+/g, " "))
     .filter((item) => item.length > 0 && item.length <= maxLength))].slice(0, maxItems);
 }
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -51,7 +51,7 @@ export function validateCandidateProfile(input: unknown): ProfileValidationResul
   const errors: string[] = [];
   if (fullName.length < 3 || fullName.length > 120) errors.push("FULL_NAME_INVALID");
   if (!EMAIL_RE.test(email) || email.length > 254) errors.push("EMAIL_INVALID");
-  if (phone.replace(/\\D/g, "").length < 8 || phone.length > 30) errors.push("PHONE_INVALID");
+  if (phone.replace(/\D/g, "").length < 8 || phone.length > 30) errors.push("PHONE_INVALID");
   if (!city || city.length > 100) errors.push("CITY_INVALID");
   if (!province || province.length > 100) errors.push("PROVINCE_INVALID");
   if (targetRoles.length < 1 || (Array.isArray(raw.targetRoles) && raw.targetRoles.length > 10) ||
