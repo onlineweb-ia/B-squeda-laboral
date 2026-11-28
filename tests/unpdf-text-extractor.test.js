@@ -1,11 +1,12 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { UnpdfTextExtractor } from "../dist/services/unpdf-text-extractor.js";
+import { createCvDraft } from "../dist/services/cv-ingestion.js";
 
 // Build a small, standards-compliant PDF with a real selectable text layer.
 // The fixture is synthetic and contains no personal data.
 function createTextPdf(lines) {
-  const escaped = lines.map((line) => line.replaceAll("\\\\", "\\\\\\\\").replaceAll("(", "\\\\(").replaceAll(")", "\\\\)"));
+  const escaped = lines.map((line) => line.replace(/[\\\\()]/g, "\\\\const escaped = lines.map((line) => line.replaceAll("\\\\", "\\\\\\\\").replaceAll("(", "\\\\(").replaceAll(")", "\\\\)"));"));
   const commands = ["BT", "/F1 12 Tf", "72 720 Td"];
   escaped.forEach((line, index) => {
     if (index > 0) commands.push("0 -18 Td");
@@ -42,6 +43,30 @@ describe("UnpdfTextExtractor", () => {
     assert.equal(result.pages.length, 1);
     assert.match(result.pages[0], /Carlos Perez/);
     assert.match(result.pages[0], /Experiencia: reposicion/);
+  });
+
+  it("passes extracted PDF text into the candidate review draft flow", async () => {
+    const bytes = createTextPdf(["Carlos Perez", "Experiencia: reposicion"]);
+    const draft = await createCvDraft({
+      fileName: "synthetic-cv.pdf",
+      mimeType: "application/pdf",
+      declaredSize: bytes.byteLength,
+      bytes
+    }, new UnpdfTextExtractor(), {
+      async parse(pages) {
+        return {
+          fullName: {
+            value: "Carlos Perez",
+            page: 1,
+            evidence: "Carlos Perez",
+            confidence: 0.99
+          }
+        };
+      }
+    });
+    assert.equal(draft.status, "needs_review");
+    assert.equal(draft.fields.fullName.value, "Carlos Perez");
+    assert.equal(draft.fields.fullName.confirmedByCandidate, false);
   });
 
   it("rejects malformed PDF bytes with a stable error", async () => {
