@@ -294,3 +294,54 @@ test("pending deletion status remains available to the same session after a relo
   assert.equal(body.retryable, true);
   assert.equal(body.failureCode, "storage_cleanup_failed");
 });
+
+
+test("candidate deletion caps R2 cleanup to 20 CV objects per request", async () => {
+  const candidate = { candidate_id: "candidate-1234567890", email: "ana@example.com", full_name: "Ana", city: null, province: null };
+  let pending = false;
+  let deleted = 0;
+  let finalD1Batch = false;
+  const DB = {
+    prepare(sql) {
+      return {
+        sql, bind() { return this; },
+        async first() {
+          if (sql.includes("FROM candidate_sessions")) return candidate;
+          if (sql.includes("SELECT deletion_status FROM candidates")) return { deletion_status: pending ? "pending" : "active" };
+          if (sql.includes("FROM candidate_deletion_requests")) return { status: "pending" };
+          if (sql.includes("SELECT COUNT(*) AS count FROM cv_documents")) return { count: 1 };
+          return null;
+        },
+        async all() {
+          if (sql.includes("FROM cv_documents")) return { results: Array.from({ length: 20 }, (_, index) => ({
+            id: "doc-" + String(index).padStart(16, "0"), r2_key: "private/cv-" + index
+          })) };
+          return { results: [] };
+        },
+        async run() { return { success: true, meta: { changes: 1 } }; }
+      };
+    },
+    async batch(statements) {
+      if (statements.some((statement) => statement.sql.includes("UPDATE candidates SET deletion_status"))) {
+        pending = true;
+        return statements.map(() => ({ success: true, meta: { changes: 1 } }));
+      }
+      if (statements.every((statement) => statement.sql.includes("UPDATE cv_documents SET status = 'deleted'"))) {
+        assert.equal(statements.length, 20);
+        return statements.map(() => ({ success: true, meta: { changes: 1 } }));
+      }
+      finalD1Batch = true;
+      return [];
+    }
+  };
+  const CV_BUCKET = { async delete() { deleted++; } };
+  const response = await worker.fetch(req("/api/privacy/delete", "POST", JSON.stringify({ confirm: true }), {
+    "content-type": "application/json",
+    cookie: "__Host-laboral_session=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+  }), { DB, CV_BUCKET });
+  assert.equal(response.status, 202);
+  assert.equal((await response.json()).error, "MORE_CV_FILES_TO_DELETE");
+  assert.equal(deleted, 20);
+  assert.equal(pending, true);
+  assert.equal(finalD1Batch, false);
+});
