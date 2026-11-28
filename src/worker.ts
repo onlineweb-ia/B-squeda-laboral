@@ -115,6 +115,19 @@ async function currentCandidate(request: Request, db: D1Database): Promise<Sessi
   return db.prepare(
     `SELECT c.id AS candidate_id, c.email, c.full_name, c.city, c.province
      FROM candidate_sessions s JOIN candidates c ON c.id = s.candidate_id
+     WHERE s.token_hash = ? AND s.revoked_at IS NULL AND s.expires_at > ?
+       AND c.deletion_status = 'active' LIMIT 1`
+  ).bind(tokenHash, new Date().toISOString()).first<SessionRow>();
+}
+
+async function candidateForDeletion(request: Request, db: D1Database): Promise<SessionRow | null> {
+  const token = readCookie(request, SESSION_COOKIE);
+  if (!token) return null;
+  const tokenHash = await hashCandidateSessionToken(token);
+  if (!tokenHash) return null;
+  return db.prepare(
+    `SELECT c.id AS candidate_id, c.email, c.full_name, c.city, c.province
+     FROM candidate_sessions s JOIN candidates c ON c.id = s.candidate_id
      WHERE s.token_hash = ? AND s.revoked_at IS NULL AND s.expires_at > ? LIMIT 1`
   ).bind(tokenHash, new Date().toISOString()).first<SessionRow>();
 }
@@ -208,7 +221,8 @@ async function login(request: Request, env: WorkerEnv): Promise<Response> {
 
   const auth = await env.DB.prepare(
     `SELECT a.candidate_id, a.password_hash, a.password_salt, a.password_iterations
-     FROM candidate_auth a JOIN candidates c ON c.id = a.candidate_id WHERE c.email = ? LIMIT 1`
+     FROM candidate_auth a JOIN candidates c ON c.id = a.candidate_id
+     WHERE c.email = ? AND c.deletion_status = 'active' LIMIT 1`
   ).bind(email).first<AuthRow>();
   const credential: PasswordCredential | null = auth ? {
     hash: auth.password_hash, salt: auth.password_salt, iterations: auth.password_iterations
