@@ -115,6 +115,19 @@ async function currentCandidate(request: Request, db: D1Database): Promise<Sessi
   return db.prepare(
     `SELECT c.id AS candidate_id, c.email, c.full_name, c.city, c.province
      FROM candidate_sessions s JOIN candidates c ON c.id = s.candidate_id
+     WHERE s.token_hash = ? AND s.revoked_at IS NULL AND s.expires_at > ?
+       AND c.deletion_status = 'active' LIMIT 1`
+  ).bind(tokenHash, new Date().toISOString()).first<SessionRow>();
+}
+
+async function candidateForDeletion(request: Request, db: D1Database): Promise<SessionRow | null> {
+  const token = readCookie(request, SESSION_COOKIE);
+  if (!token) return null;
+  const tokenHash = await hashCandidateSessionToken(token);
+  if (!tokenHash) return null;
+  return db.prepare(
+    `SELECT c.id AS candidate_id, c.email, c.full_name, c.city, c.province
+     FROM candidate_sessions s JOIN candidates c ON c.id = s.candidate_id
      WHERE s.token_hash = ? AND s.revoked_at IS NULL AND s.expires_at > ? LIMIT 1`
   ).bind(tokenHash, new Date().toISOString()).first<SessionRow>();
 }
@@ -208,7 +221,8 @@ async function login(request: Request, env: WorkerEnv): Promise<Response> {
 
   const auth = await env.DB.prepare(
     `SELECT a.candidate_id, a.password_hash, a.password_salt, a.password_iterations
-     FROM candidate_auth a JOIN candidates c ON c.id = a.candidate_id WHERE c.email = ? LIMIT 1`
+     FROM candidate_auth a JOIN candidates c ON c.id = a.candidate_id
+     WHERE c.email = ? AND c.deletion_status = 'active' LIMIT 1`
   ).bind(email).first<AuthRow>();
   const credential: PasswordCredential | null = auth ? {
     hash: auth.password_hash, salt: auth.password_salt, iterations: auth.password_iterations
@@ -351,9 +365,10 @@ async function createManualProfileDraft(request: Request, env: WorkerEnv): Promi
     `INSERT INTO candidate_profile_drafts
      (id, candidate_id, cv_document_id, suggested_profile_json, source_evidence_json,
       missing_required_fields_json, status, created_at, updated_at)
-     VALUES (?, ?, NULL, '{}', '{}', ?, 'needs_candidate_review', ?, ?)`
-  ).bind(id, candidate.candidate_id, JSON.stringify(missing), now, now).run();
-  if (!inserted.success) return json({ error: "PROFILE_DRAFT_CREATE_FAILED" }, 500);
+     SELECT ?, ?, NULL, '{}', '{}', ?, 'needs_candidate_review', ?, ?
+     WHERE EXISTS (SELECT 1 FROM candidates WHERE id = ? AND deletion_status = 'active')`
+  ).bind(id, candidate.candidate_id, JSON.stringify(missing), now, now, candidate.candidate_id).run();
+  if (!inserted.success || (inserted.meta?.changes ?? 0) < 1) return json({ error: "PROFILE_DRAFT_CREATE_FAILED" }, 409);
   return json({ status: "needs_candidate_review", profileDraft: {
     id, cvDocumentId: null, suggestedProfile: {}, sourceEvidence: {},
     missingRequiredFields: missing, createdAt: now, updatedAt: now
@@ -377,7 +392,8 @@ async function updateCvDraft(request: Request, env: WorkerEnv): Promise<Response
   const validation = validateCandidateProfileDraft(merged.profile);
   const now = new Date().toISOString();
   for (const key of merged.changedFields) evidence[key] = { source: "candidate_edit", reviewedByCandidate: true, reviewedAt: now, confirmedByCandidate: false };
-  const saved = await env.DB.prepare(`UPDATE candidate_profile_drafts SET suggested_profile_json = ?, source_evidence_json = ?, missing_required_fields_json = ?, updated_at = ? WHERE id = ? AND candidate_id = ? AND status = 'needs_candidate_review'`).bind(JSON.stringify(merged.profile), JSON.stringify(evidence), JSON.stringify(validation.missingRequiredFields), now, draft.id, candidate.candidate_id).run();
+  const saved = await env.DB.prepare(`UPDATE candidate_profile_drafts SET suggested_profile_json = ?, source_evidence_json = ?, missing_required_fields_json = ?, updated_at = ? WHERE id = ? AND candidate_id = ? AND status = 'needs_candidate_review'
+    AND EXISTS (SELECT 1 FROM candidates WHERE id = ? AND deletion_status = 'active')`).bind(JSON.stringify(merged.profile), JSON.stringify(evidence), JSON.stringify(validation.missingRequiredFields), now, draft.id, candidate.candidate_id, candidate.candidate_id).run();
   if (!saved.success || (saved.meta?.changes ?? 1) < 1) return json({ error: "PROFILE_SAVE_FAILED" }, 500);
   return json({ status: "saved_for_review", profile: merged.profile, missingRequiredFields: validation.missingRequiredFields, validationErrors: validation.errors });
 }
@@ -397,15 +413,153 @@ async function confirmCandidateProfile(request: Request, env: WorkerEnv): Promis
   const now = new Date().toISOString();
   for (const key of Object.keys(validation.normalized)) evidence[key] = { source: "candidate_review", confirmedByCandidate: true, confirmedAt: now };
   const results = await env.DB.batch([
-    env.DB.prepare("UPDATE candidates SET full_name = ?, city = ?, province = ?, profile_json = ?, updated_at = ? WHERE id = ?")
+    env.DB.prepare("UPDATE candidates SET full_name = ?, city = ?, province = ?, profile_json = ?, updated_at = ? WHERE id = ? AND deletion_status = 'active'")
       .bind(validation.normalized.fullName, validation.normalized.city, validation.normalized.province, JSON.stringify(validation.normalized), now, candidate.candidate_id),
-    env.DB.prepare(`UPDATE candidate_profile_drafts SET source_evidence_json = ?, missing_required_fields_json = '[]', status = 'confirmed', confirmed_at = ?, updated_at = ? WHERE id = ? AND candidate_id = ? AND status = 'needs_candidate_review'`)
-      .bind(JSON.stringify(evidence), now, now, draft.id, candidate.candidate_id)
+    env.DB.prepare(`UPDATE candidate_profile_drafts SET source_evidence_json = ?, missing_required_fields_json = '[]', status = 'confirmed', confirmed_at = ?, updated_at = ? WHERE id = ? AND candidate_id = ? AND status = 'needs_candidate_review'
+      AND EXISTS (SELECT 1 FROM candidates WHERE id = ? AND deletion_status = 'active')`)
+      .bind(JSON.stringify(evidence), now, now, draft.id, candidate.candidate_id, candidate.candidate_id)
   ]);
-  if (results.length !== 2 || results.some(result => !result.success) || (results[1].meta?.changes ?? 0) < 1) {
+  if (results.length !== 2 || results.some(result => !result.success) ||
+      (results[0].meta?.changes ?? 0) < 1 || (results[1].meta?.changes ?? 0) < 1) {
     return json({ error: "PROFILE_CONFIRMATION_FAILED" }, 409);
   }
   return json({ status: "confirmed", profile: validation.normalized });
+}
+
+async function getCandidateDeletionStatus(request: Request, env: WorkerEnv): Promise<Response> {
+  if (!env.DB) return json({ error: "SERVICE_NOT_READY" }, 503);
+  const candidate = await candidateForDeletion(request, env.DB);
+  if (!candidate) return json({ error: "AUTH_REQUIRED" }, 401);
+  const deletion = await env.DB.prepare(
+    "SELECT status, failure_code, created_at, updated_at FROM candidate_deletion_requests WHERE candidate_id = ? LIMIT 1"
+  ).bind(candidate.candidate_id).first<{ status: string; failure_code: string | null; created_at: string; updated_at: string }>();
+  if (!deletion || deletion.status !== "pending") return json({ status: "active" });
+  return json({
+    status: "deletion_pending",
+    retryable: true,
+    failureCode: deletion.failure_code,
+    requestedAt: deletion.created_at,
+    updatedAt: deletion.updated_at
+  });
+}
+
+async function deleteCandidateData(request: Request, env: WorkerEnv): Promise<Response> {
+  if (!env.DB) return json({ error: "SERVICE_NOT_READY" }, 503);
+  if (!validOrigin(request)) return json({ error: "ORIGIN_NOT_ALLOWED" }, 403);
+  const body = await readJson(request);
+  if (!body || body.confirm !== true) return json({ error: "EXPLICIT_DELETION_CONFIRMATION_REQUIRED" }, 400);
+
+  const candidate = await candidateForDeletion(request, env.DB);
+  if (!candidate) return json({ error: "AUTH_REQUIRED" }, 401);
+  const now = new Date().toISOString();
+
+  try {
+    const state = await env.DB.prepare(
+      "SELECT deletion_status FROM candidates WHERE id = ? LIMIT 1"
+    ).bind(candidate.candidate_id).first<{ deletion_status: string }>();
+    if (!state) return json({ error: "ACCOUNT_NOT_FOUND" }, 404);
+
+    if (state.deletion_status === "active") {
+      const marked = await env.DB.batch([
+        env.DB.prepare(
+          "UPDATE candidates SET deletion_status = 'pending', updated_at = ? WHERE id = ? AND deletion_status = 'active'"
+        ).bind(now, candidate.candidate_id),
+        env.DB.prepare(
+          "INSERT OR IGNORE INTO candidate_deletion_requests (id, candidate_id, status, created_at, updated_at) VALUES (?, ?, 'pending', ?, ?)"
+        ).bind(crypto.randomUUID(), candidate.candidate_id, now, now)
+      ]);
+      if (marked.length !== 2 || marked.some((result) => !result.success)) {
+        return json({ error: "DELETION_REQUEST_FAILED" }, 503);
+      }
+    } else if (state.deletion_status !== "pending") {
+      return json({ error: "DELETION_STATE_INVALID" }, 409);
+    }
+
+    const requestRow = await env.DB.prepare(
+      "SELECT status FROM candidate_deletion_requests WHERE candidate_id = ? LIMIT 1"
+    ).bind(candidate.candidate_id).first<{ status: string }>();
+    if (!requestRow || requestRow.status !== "pending") {
+      return json({ error: "DELETION_REQUEST_UNAVAILABLE" }, 503);
+    }
+
+    const documents = await env.DB.prepare(
+      "SELECT id, r2_key FROM cv_documents WHERE candidate_id = ? AND status <> 'deleted' ORDER BY id LIMIT 20"
+    ).bind(candidate.candidate_id).all<{ id: string; r2_key: string }>();
+    const pendingDocuments = documents.results ?? [];
+    if (pendingDocuments.length > 0 && !env.CV_BUCKET) {
+      await env.DB.prepare(
+        "UPDATE candidate_deletion_requests SET failure_code = 'storage_binding_unavailable', updated_at = ? WHERE candidate_id = ? AND status = 'pending'"
+      ).bind(new Date().toISOString(), candidate.candidate_id).run();
+      return json({ status: "deletion_pending", error: "STORAGE_CLEANUP_UNAVAILABLE", retryable: true }, 503);
+    }
+
+    try {
+      for (const document of pendingDocuments) {
+        await env.CV_BUCKET!.delete(document.r2_key);
+      }
+      if (pendingDocuments.length > 0) {
+        const markedDeleted = await env.DB.batch(pendingDocuments.map((document) =>
+          env.DB!.prepare(
+            "UPDATE cv_documents SET status = 'deleted', deleted_at = ?, updated_at = ? WHERE id = ? AND candidate_id = ? AND status <> 'deleted'"
+          ).bind(new Date().toISOString(), new Date().toISOString(), document.id, candidate.candidate_id)
+        ));
+        if (markedDeleted.length !== pendingDocuments.length || markedDeleted.some((result) => !result.success)) {
+          throw new Error("CV_METADATA_CLEANUP_FAILED");
+        }
+      }
+    } catch {
+      await env.DB.prepare(
+        "UPDATE candidate_deletion_requests SET failure_code = 'storage_cleanup_failed', updated_at = ? WHERE candidate_id = ? AND status = 'pending'"
+      ).bind(new Date().toISOString(), candidate.candidate_id).run();
+      return json({ status: "deletion_pending", error: "STORAGE_CLEANUP_FAILED", retryable: true }, 503);
+    }
+
+    const remaining = await env.DB.prepare(
+      "SELECT COUNT(*) AS count FROM cv_documents WHERE candidate_id = ? AND status <> 'deleted'"
+    ).bind(candidate.candidate_id).first<{ count: number }>();
+    if ((remaining?.count ?? 0) > 0) {
+      return json({ status: "deletion_pending", error: "MORE_CV_FILES_TO_DELETE", retryable: true }, 202);
+    }
+
+    const identityHash = await sha256Base64Url(candidate.email);
+    const completedAt = new Date().toISOString();
+    const results = await env.DB.batch([
+      env.DB.prepare(
+        "DELETE FROM application_evidence WHERE application_id IN (SELECT id FROM applications WHERE candidate_id = ?)"
+      ).bind(candidate.candidate_id),
+      env.DB.prepare(
+        "DELETE FROM audit_events WHERE candidate_id = ? OR application_id IN (SELECT id FROM applications WHERE candidate_id = ?)"
+      ).bind(candidate.candidate_id, candidate.candidate_id),
+      env.DB.prepare("DELETE FROM applications WHERE candidate_id = ?").bind(candidate.candidate_id),
+      env.DB.prepare("DELETE FROM candidate_profile_drafts WHERE candidate_id = ?").bind(candidate.candidate_id),
+      env.DB.prepare("DELETE FROM cv_documents WHERE candidate_id = ?").bind(candidate.candidate_id),
+      env.DB.prepare("DELETE FROM candidate_consents WHERE candidate_id = ?").bind(candidate.candidate_id),
+      env.DB.prepare("DELETE FROM candidate_sessions WHERE candidate_id = ?").bind(candidate.candidate_id),
+      env.DB.prepare("DELETE FROM candidate_auth WHERE candidate_id = ?").bind(candidate.candidate_id),
+      env.DB.prepare("DELETE FROM candidate_auth_attempts WHERE identity_hash = ?").bind(identityHash),
+      env.DB.prepare(
+        "UPDATE candidate_deletion_requests SET candidate_id = NULL, status = 'completed', completed_at = ?, updated_at = ?, failure_code = NULL WHERE candidate_id = ? AND status = 'pending'"
+      ).bind(completedAt, completedAt, candidate.candidate_id),
+      env.DB.prepare(
+        "DELETE FROM candidates WHERE id = ? AND deletion_status = 'pending'"
+      ).bind(candidate.candidate_id)
+    ]);
+    if (results.length !== 11 || results.some((result) => !result.success) ||
+        (results[10].meta?.changes ?? 0) < 1) {
+      throw new Error("D1_DELETION_BATCH_INCOMPLETE");
+    }
+
+    return json({ status: "deleted", completedAt }, 200, { "set-cookie": clearCookie() });
+  } catch {
+    try {
+      await env.DB.prepare(
+        "UPDATE candidate_deletion_requests SET failure_code = 'database_cleanup_failed', updated_at = ? WHERE candidate_id = ? AND status = 'pending'"
+      ).bind(new Date().toISOString(), candidate.candidate_id).run();
+    } catch {
+      // Keep the request pending; the same authenticated request can retry the idempotent cleanup.
+    }
+    return json({ status: "deletion_pending", error: "DATABASE_CLEANUP_FAILED", retryable: true }, 503);
+  }
 }
 
 async function exportCandidateData(request: Request, env: WorkerEnv): Promise<Response> {
@@ -532,6 +686,12 @@ export async function handleRequest(request: Request, env: WorkerEnv): Promise<R
       await env.DB.prepare("SELECT 1 AS ready").first();
       return json({ status: "ready" });
     } catch { return json({ status: "not_ready" }, 503); }
+  }
+  if (url.pathname === "/api/privacy/deletion-status") {
+    return request.method === "GET" ? getCandidateDeletionStatus(request, env) : json({ error: "METHOD_NOT_ALLOWED" }, 405);
+  }
+  if (url.pathname === "/api/privacy/delete") {
+    return request.method === "POST" ? deleteCandidateData(request, env) : json({ error: "METHOD_NOT_ALLOWED" }, 405);
   }
   if (url.pathname === "/api/privacy/export") {
     return request.method === "GET" ? exportCandidateData(request, env) : json({ error: "METHOD_NOT_ALLOWED" }, 405);

@@ -1,20 +1,31 @@
-# Exportación de datos personales del candidato
+# Derechos de datos personales del candidato
 
-## Endpoints
+## Exportación
 
-- `GET /api/privacy/export`: requiere una sesión válida. Devuelve JSON con la cuenta, perfil, consentimientos, metadatos de CV, borradores y evidencias, postulaciones, evidencias de postulación y eventos de auditoría asociados al candidato.
-- `GET /api/privacy/cv/:documentId`: requiere una sesión válida y verifica que el documento pertenezca al candidato autenticado. Entrega el PDF original desde el bucket privado como descarga.
+- `GET /api/privacy/export`: requiere una sesión válida. Devuelve JSON con cuenta, perfil, consentimientos, metadatos CV, borradores/evidencia, postulaciones, evidencias de postulación y eventos de auditoría asociados.
+- `GET /api/privacy/cv/:documentId`: requiere sesión válida y comprueba que el documento pertenezca al candidato autenticado. Entrega el PDF original desde el bucket privado.
+- Las respuestas incluyen `Cache-Control: no-store`. La exportación no incluye hashes de contraseña, sesiones, tokens ni claves internas de R2.
+- El JSON contiene rutas de descarga para los CV que siguen almacenados; los PDF se descargan individualmente.
 
-Ambos endpoints responden con `Cache-Control: no-store`. El export JSON no incluye hashes de contraseña, sesiones, tokens ni claves internas de R2. Las claves R2 nunca se devuelven al cliente.
+## Eliminación
 
-## Límites conocidos
+- `POST /api/privacy/delete`: requiere sesión válida, mismo origen y cuerpo JSON `{ "confirm": true }`.
+- `GET /api/privacy/deletion-status`: permite recuperar el estado de una solicitud pendiente tras recargar la página; mantiene el acceso únicamente al flujo de reintento.
+- La cuenta cambia primero a `deletion_status = 'pending'`. Desde ese momento el login y las operaciones normales quedan bloqueados; solo se permite reintentar la eliminación con la sesión existente.
+- Los CV de R2 se eliminan en lotes de hasta 20 objetos por petición. Después de borrar cada lote, sus metadatos quedan marcados como eliminados en D1. El portal repite automáticamente los lotes restantes.
+- Si R2 falla o no está disponible, la cuenta permanece pendiente y bloqueada. El endpoint devuelve un error reintentable; no elimina los registros D1 mientras queden CV pendientes.
+- Una vez que no quedan objetos R2 pendientes, un único batch D1 elimina evidencias de postulaciones, eventos de auditoría asociados, postulaciones, borradores, documentos CV, consentimientos, sesiones, credenciales y límites de login ligados al correo. Después elimina la cuenta.
+- Se conserva solo un registro técnico de finalización sin identificador del candidato (`candidate_id = NULL`), para que la operación sea auditable sin mantener el vínculo con la cuenta.
+- La eliminación local no retira postulaciones ya enviadas a empleadores externos ni borra información que esos empleadores ya hayan recibido.
 
-- La exportación se entrega como JSON; los PDF originales se descargan individualmente usando los enlaces `downloadPath` incluidos.
-- El endpoint exporta los eventos de auditoría vinculados por `candidate_id`; no exporta datos globales de vacantes ni información de otros candidatos.
-- Si falta el binding R2 o el método de lectura del bucket, la descarga responde `503` sin revelar rutas internas.
-- No hay todavía endpoint de eliminación de cuenta ni de datos. No se debe borrar directamente el registro de `candidates`: las relaciones actuales incluyen consentimientos, postulaciones, evidencias y CV en R2. El borrado requiere un flujo de eliminación recuperable que coordine R2 y D1 y defina qué registros de auditoría deben conservarse o anonimizarse.
-- No habilitar registro público ni considerar esta función como cumplimiento legal completo. Falta aviso de privacidad final, responsable/contacto, política de retención y validación legal aplicable.
+## Garantías y límites
 
-## Verificación
+- R2 no participa de una transacción distribuida con D1. Por eso se usa un estado pendiente, borrado idempotente de objetos, lotes acotados y reintentos antes de eliminar la cuenta.
+- Si un objeto R2 se borra y la escritura de su estado en D1 falla, el reintento vuelve a borrar la misma clave; el borrado de objetos es idempotente.
+- El batch final D1 elimina los datos relacionados en orden de dependencias. Los empleos y las políticas de fuentes son datos compartidos del catálogo y no se borran al eliminar una cuenta.
+- La operación debe verificarse en la cuenta Cloudflare real con D1 y R2 de prueba antes de habilitar usuarios.
+- Esto no demuestra cumplimiento legal completo. Antes del lanzamiento siguen pendientes el aviso de privacidad definitivo, responsable y contacto, política de retención, procedimientos de acceso/corrección y revisión legal aplicable.
 
-Los tests cubren sesión obligatoria, ausencia de claves R2/credenciales en el JSON, ownership de la descarga y respuestas no cacheables. CI debe pasar sobre el SHA final de esta rama antes de considerar integrado el cambio.
+## Verificación automatizada
+
+CI aplica schema base y migraciones 0002–0005 en orden, crea datos sintéticos relacionados (incluyendo CV manual y CV adjunto, consentimiento, postulación, evidencia y auditoría), simula la limpieza y verifica que no queden filas personales ni errores de claves foráneas. Los tests Worker cubren confirmación explícita, mismo origen, sesión, bloqueo durante estado pendiente, fallo R2 y reintento.
