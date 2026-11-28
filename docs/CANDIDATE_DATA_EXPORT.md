@@ -10,6 +10,7 @@
 ## Eliminación
 
 - `POST /api/privacy/delete`: requiere sesión válida, mismo origen y cuerpo JSON `{ "confirm": true }`.
+- `GET /api/privacy/deletion-status`: permite recuperar el estado de una solicitud pendiente tras recargar la página; mantiene el acceso únicamente al flujo de reintento.
 - La cuenta cambia primero a `deletion_status = 'pending'`. Desde ese momento el login y las operaciones normales quedan bloqueados; solo se permite reintentar la eliminación con la sesión existente.
 - Los CV de R2 se eliminan en lotes de hasta 20 objetos por petición. Después de borrar cada lote, sus metadatos quedan marcados como eliminados en D1. El portal repite automáticamente los lotes restantes.
 - Si R2 falla o no está disponible, la cuenta permanece pendiente y bloqueada. El endpoint devuelve un error reintentable; no elimina los registros D1 mientras queden CV pendientes.
