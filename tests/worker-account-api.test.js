@@ -68,3 +68,11 @@ test("profile editing and confirmation require an authenticated same-origin sess
     { "content-type": "application/json", origin: "https://attacker.example" }), { DB });
   assert.equal(wrongOrigin.status, 403);
 });
+
+test("manual profile draft creation requires a candidate session", async () => {
+  const DB = { prepare() { return { bind() { return this; }, async first() { return null; }, async run() { return { success: true }; } }; } };
+  const response = await worker.fetch(req("/api/profile/draft", "POST", "{}", {
+    "content-type": "application/json"
+  }), { DB });
+  assert.equal(response.status, 401);
+});

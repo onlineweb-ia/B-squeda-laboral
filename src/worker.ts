@@ -313,6 +313,51 @@ async function getCvDraft(request: Request, env: WorkerEnv): Promise<Response> {
 }
 
 
+
+async function createManualProfileDraft(request: Request, env: WorkerEnv): Promise<Response> {
+  if (!env.DB) return json({ error: "SERVICE_NOT_READY" }, 503);
+  if (!validOrigin(request)) return json({ error: "ORIGIN_NOT_ALLOWED" }, 403);
+  const candidate = await currentCandidate(request, env.DB);
+  if (!candidate) return json({ error: "AUTH_REQUIRED" }, 401);
+  const existing = await env.DB.prepare(
+    `SELECT id, cv_document_id, suggested_profile_json, source_evidence_json,
+       missing_required_fields_json, status, created_at, updated_at
+     FROM candidate_profile_drafts
+     WHERE candidate_id = ? AND status = 'needs_candidate_review'
+     ORDER BY created_at DESC LIMIT 1`
+  ).bind(candidate.candidate_id).first<{
+    id:string;cv_document_id:string|null;suggested_profile_json:string;source_evidence_json:string;
+    missing_required_fields_json:string;status:string;created_at:string;updated_at:string;
+  }>();
+  if (existing) {
+    return json({ status: existing.status, profileDraft: {
+      id: existing.id, cvDocumentId: existing.cv_document_id,
+      suggestedProfile: JSON.parse(existing.suggested_profile_json),
+      sourceEvidence: JSON.parse(existing.source_evidence_json),
+      missingRequiredFields: JSON.parse(existing.missing_required_fields_json),
+      createdAt: existing.created_at, updatedAt: existing.updated_at
+    }});
+  }
+  const missing = [
+    "fullName","email","phone","city","province","targetRoles","preferredLocations",
+    "workModality","workSchedule","availability","hasExperience","workExperience",
+    "education","skills","licenses","languages","salaryCurrency","salaryPeriod","salaryNegotiable"
+  ];
+  const id = crypto.randomUUID();
+  const now = new Date().toISOString();
+  const inserted = await env.DB.prepare(
+    `INSERT INTO candidate_profile_drafts
+     (id, candidate_id, cv_document_id, suggested_profile_json, source_evidence_json,
+      missing_required_fields_json, status, created_at, updated_at)
+     VALUES (?, ?, NULL, '{}', '{}', ?, 'needs_candidate_review', ?, ?)`
+  ).bind(id, candidate.candidate_id, JSON.stringify(missing), now, now).run();
+  if (!inserted.success) return json({ error: "PROFILE_DRAFT_CREATE_FAILED" }, 500);
+  return json({ status: "needs_candidate_review", profileDraft: {
+    id, cvDocumentId: null, suggestedProfile: {}, sourceEvidence: {},
+    missingRequiredFields: missing, createdAt: now, updatedAt: now
+  }}, 201);
+}
+
 async function updateCvDraft(request: Request, env: WorkerEnv): Promise<Response> {
   if (!env.DB) return json({ error: "SERVICE_NOT_READY" }, 503);
   if (!validOrigin(request)) return json({ error: "ORIGIN_NOT_ALLOWED" }, 403);
@@ -388,6 +433,9 @@ export async function handleRequest(request: Request, env: WorkerEnv): Promise<R
   }
   if (url.pathname === "/api/cv/upload") {
     return request.method === "POST" ? uploadCv(request, env) : json({ error: "METHOD_NOT_ALLOWED" }, 405);
+  }
+  if (url.pathname === "/api/profile/draft") {
+    return request.method === "POST" ? createManualProfileDraft(request, env) : json({ error: "METHOD_NOT_ALLOWED" }, 405);
   }
   if (url.pathname === "/api/cv/draft") {
     if (request.method === "GET") return getCvDraft(request, env);

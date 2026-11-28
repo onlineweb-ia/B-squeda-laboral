@@ -54,7 +54,7 @@ footer{color:var(--muted);font-size:12px;text-align:center;margin-top:24px}
     <div><div class="pill">CUENTA ACTIVA</div><h2 style="margin:8px 0 0">Tu currículum</h2></div>
     <button class="secondary" id="logout" type="button">Cerrar sesión</button>
   </div>
-  <p>Subí tu CV en PDF. El archivo se guarda en un espacio privado y el sistema prepara un borrador para que lo revises.</p>
+  <p>Podés cargar tu CV o completar el perfil manualmente. No necesitás tener un archivo PDF.</p>\n  <div class="actions"><button id="manual-profile" class="secondary" type="button">Crear perfil manualmente</button></div>
   <form id="upload-form">
     <label for="cv-file">Archivo PDF (máximo 10 MB)</label><input id="cv-file" type="file" accept="application/pdf,.pdf" required>
     <label class="check"><input id="cv-consent" type="checkbox" required><span>Autorizo guardar este CV y extraer sus datos para preparar mi perfil laboral.</span></label>
@@ -108,7 +108,7 @@ $("register-form").onsubmit=async e=>{e.preventDefault();const f=new FormData(e.
 $("login-form").onsubmit=async e=>{e.preventDefault();const f=new FormData(e.currentTarget);try{await api("/api/auth/login",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({email:f.get("email"),password:f.get("password")})});showWorkspace();loadDraft()}catch(err){message($("auth-message"),err.message,true)}};
 $("logout").onclick=async()=>{try{await api("/api/auth/logout",{method:"POST"});showAuth()}catch(err){message($("upload-message"),err.message,true)}};
 $("upload-form").onsubmit=async e=>{e.preventDefault();const file=$("cv-file").files[0];if(!file)return;const form=new FormData();form.append("cv",file);form.append("consent",String($("cv-consent").checked));$("upload-button").disabled=true;try{const data=await api("/api/cv/upload",{method:"POST",body:form});message($("upload-message"),"CV procesado. Revisá el borrador que aparece debajo.");renderDraft(data.cv)}catch(err){message($("upload-message"),err.message,true)}finally{$("upload-button").disabled=false}};
-async function loadDraft(){try{const data=await api("/api/cv/draft");showWorkspace();if(data.profileDraft)renderDraft(data.profileDraft);else $("draft").classList.add("hidden")}catch(err){showAuth()}}
+async function loadDraft(){try{const data=await api("/api/cv/draft");showWorkspace();if(data.profileDraft)renderDraft(data.profileDraft);else $("draft").classList.add("hidden")}catch(err){showAuth()}}\n$("manual-profile").onclick=async()=>{try{const data=await api("/api/profile/draft",{method:"POST",headers:{"content-type":"application/json"},body:"{}"});showWorkspace();renderDraft(data.profileDraft)}catch(err){message($("upload-message"),err.message,true)}};
 loadDraft();
 
 function splitList(v){return v.split(",").map(x=>x.trim()).filter(Boolean)}
