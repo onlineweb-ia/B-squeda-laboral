@@ -83,7 +83,7 @@ SQL
 REMAINING="$(sqlite3 "$DB_FILE" "SELECT (SELECT count(*) FROM candidates) || '|' || (SELECT count(*) FROM candidate_auth) || '|' || (SELECT count(*) FROM candidate_sessions) || '|' || (SELECT count(*) FROM cv_documents) || '|' || (SELECT count(*) FROM candidate_profile_drafts) || '|' || (SELECT count(*) FROM candidate_consents) || '|' || (SELECT count(*) FROM applications) || '|' || (SELECT count(*) FROM application_evidence) || '|' || (SELECT count(*) FROM audit_events) || '|' || (SELECT count(*) FROM candidate_auth_attempts);")"
 echo "Remaining rows: $REMAINING"
 test "$REMAINING" = "0|0|0|0|0|0|0|0|0|0"
-DELETION_RECORD="$(sqlite3 "$DB_FILE" "SELECT candidate_id IS NULL || '|' || status || '|' || completed_at FROM candidate_deletion_requests WHERE id='deletion-test';")"
+DELETION_RECORD="$(sqlite3 "$DB_FILE" "SELECT printf('%d|%s|%s', candidate_id IS NULL, status, completed_at) FROM candidate_deletion_requests WHERE id='deletion-test';")"
 echo "Deletion record: $DELETION_RECORD"
 test "$DELETION_RECORD" = "1|completed|2026-01-02"
 
