@@ -9,6 +9,7 @@ sqlite3 -bail "$DB_FILE" < db/migrations/0002_private_candidate_data.sql
 sqlite3 -bail "$DB_FILE" < db/migrations/0003_candidate_cv_profile_drafts.sql
 sqlite3 -bail "$DB_FILE" < db/migrations/0004_manual_candidate_profile.sql
 sqlite3 -bail "$DB_FILE" < db/migrations/0005_candidate_data_deletion.sql
+echo "Applied schema and migrations."
 
 sqlite3 -bail "$DB_FILE" <<'SQL'
 PRAGMA foreign_keys = ON;
@@ -44,21 +45,25 @@ UPDATE candidates SET deletion_status = 'pending' WHERE id = 'candidate-test';
 INSERT INTO candidate_deletion_requests (id, candidate_id, status, created_at, updated_at)
 VALUES ('deletion-test', 'candidate-test', 'pending', '2026-01-01', '2026-01-01');
 SQL
+echo "Inserted synthetic candidate relations."
 
-if sqlite3 "$DB_FILE" "INSERT INTO candidate_auth VALUES ('candidate-test','hash','salt',1000,'now','now');" >/dev/null 2>&1; then
+if sqlite3 -bail "$DB_FILE" "BEGIN; INSERT INTO candidates (id,email,full_name,created_at,updated_at) VALUES ('candidate-weak','weak@example.invalid','Weak','now','now'); INSERT INTO candidate_auth VALUES ('candidate-weak','hash','salt',1000,'now','now'); COMMIT;" >/dev/null 2>&1; then
   echo "ERROR: weak PBKDF2 iteration count was accepted"
   exit 1
 fi
+echo "Password constraint checked."
 
 if sqlite3 "$DB_FILE" "INSERT INTO cv_documents (id,candidate_id,r2_key,original_file_name,content_type,size_bytes,sha256,status,created_at,updated_at,deleted_at) VALUES ('cv-bad','candidate-test','private/cv-bad','bad.txt','text/plain',100,'digest','uploaded','now','now',NULL);" >/dev/null 2>&1; then
   echo "ERROR: non-PDF content type was accepted"
   exit 1
 fi
+echo "CV MIME constraint checked."
 
 if sqlite3 "$DB_FILE" "INSERT INTO cv_documents (id,candidate_id,r2_key,original_file_name,content_type,size_bytes,sha256,status,created_at,updated_at,deleted_at) VALUES ('cv-large','candidate-test','private/cv-large','large.pdf','application/pdf',10485761,'digest','uploaded','now','now',NULL);" >/dev/null 2>&1; then
   echo "ERROR: oversized CV was accepted"
   exit 1
 fi
+echo "CV size constraint checked."
 
 sqlite3 -bail "$DB_FILE" <<'SQL'
 PRAGMA foreign_keys = ON;
@@ -76,11 +81,14 @@ WHERE candidate_id='candidate-test' AND status='pending';
 DELETE FROM candidates WHERE id='candidate-test' AND deletion_status='pending';
 SQL
 REMAINING="$(sqlite3 "$DB_FILE" "SELECT (SELECT count(*) FROM candidates) || '|' || (SELECT count(*) FROM candidate_auth) || '|' || (SELECT count(*) FROM candidate_sessions) || '|' || (SELECT count(*) FROM cv_documents) || '|' || (SELECT count(*) FROM candidate_profile_drafts) || '|' || (SELECT count(*) FROM candidate_consents) || '|' || (SELECT count(*) FROM applications) || '|' || (SELECT count(*) FROM application_evidence) || '|' || (SELECT count(*) FROM audit_events) || '|' || (SELECT count(*) FROM candidate_auth_attempts);")"
+echo "Remaining rows: $REMAINING"
 test "$REMAINING" = "0|0|0|0|0|0|0|0|0|0"
 DELETION_RECORD="$(sqlite3 "$DB_FILE" "SELECT candidate_id IS NULL || '|' || status || '|' || completed_at FROM candidate_deletion_requests WHERE id='deletion-test';")"
+echo "Deletion record: $DELETION_RECORD"
 test "$DELETION_RECORD" = "1|completed|2026-01-02"
 
 FOREIGN_KEY_ERRORS="$(sqlite3 "$DB_FILE" "PRAGMA foreign_key_check;")"
+echo "Foreign key check: $FOREIGN_KEY_ERRORS"
 test -z "$FOREIGN_KEY_ERRORS"
 
 echo "D1 schema and migration checks passed."
