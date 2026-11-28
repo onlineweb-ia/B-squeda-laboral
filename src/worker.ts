@@ -466,10 +466,10 @@ async function deleteCandidateData(request: Request, env: WorkerEnv): Promise<Re
     }
 
     const documents = await env.DB.prepare(
-      "SELECT r2_key FROM cv_documents WHERE candidate_id = ?"
-    ).bind(candidate.candidate_id).all<{ r2_key: string }>();
-    const keys = documents.results ?? [];
-    if (keys.length > 0 && !env.CV_BUCKET) {
+      "SELECT id, r2_key FROM cv_documents WHERE candidate_id = ? AND status <> 'deleted' ORDER BY id LIMIT 20"
+    ).bind(candidate.candidate_id).all<{ id: string; r2_key: string }>();
+    const pendingDocuments = documents.results ?? [];
+    if (pendingDocuments.length > 0 && !env.CV_BUCKET) {
       await env.DB.prepare(
         "UPDATE candidate_deletion_requests SET failure_code = 'storage_binding_unavailable', updated_at = ? WHERE candidate_id = ? AND status = 'pending'"
       ).bind(new Date().toISOString(), candidate.candidate_id).run();
@@ -477,14 +477,31 @@ async function deleteCandidateData(request: Request, env: WorkerEnv): Promise<Re
     }
 
     try {
-      for (const document of keys) {
+      for (const document of pendingDocuments) {
         await env.CV_BUCKET!.delete(document.r2_key);
+      }
+      if (pendingDocuments.length > 0) {
+        const markedDeleted = await env.DB.batch(pendingDocuments.map((document) =>
+          env.DB!.prepare(
+            "UPDATE cv_documents SET status = 'deleted', deleted_at = ?, updated_at = ? WHERE id = ? AND candidate_id = ? AND status <> 'deleted'"
+          ).bind(new Date().toISOString(), new Date().toISOString(), document.id, candidate.candidate_id)
+        ));
+        if (markedDeleted.length !== pendingDocuments.length || markedDeleted.some((result) => !result.success)) {
+          throw new Error("CV_METADATA_CLEANUP_FAILED");
+        }
       }
     } catch {
       await env.DB.prepare(
         "UPDATE candidate_deletion_requests SET failure_code = 'storage_cleanup_failed', updated_at = ? WHERE candidate_id = ? AND status = 'pending'"
       ).bind(new Date().toISOString(), candidate.candidate_id).run();
       return json({ status: "deletion_pending", error: "STORAGE_CLEANUP_FAILED", retryable: true }, 503);
+    }
+
+    const remaining = await env.DB.prepare(
+      "SELECT COUNT(*) AS count FROM cv_documents WHERE candidate_id = ? AND status <> 'deleted'"
+    ).bind(candidate.candidate_id).first<{ count: number }>();
+    if ((remaining?.count ?? 0) > 0) {
+      return json({ status: "deletion_pending", error: "MORE_CV_FILES_TO_DELETE", retryable: true }, 202);
     }
 
     const identityHash = await sha256Base64Url(candidate.email);
