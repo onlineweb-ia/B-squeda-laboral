@@ -26,7 +26,7 @@ export interface PrivateR2Bucket {
 }
 export interface WorkerEnv {
   DB?: D1Database;
-  CV_BUCKET?: PrivateR2Bucket;
+  CV_BUCKET?: PrivateR2Bucket;\n  ASSETS?: { fetch(request: Request): Promise<Response> };
   // Injectable only for deterministic tests; production uses the built-in adapters.
   CV_TEST_ADAPTERS?: { extractor: CvTextExtractor; parser: CvFieldParser };
 }
@@ -313,7 +313,7 @@ async function getCvDraft(request: Request, env: WorkerEnv): Promise<Response> {
 
 export async function handleRequest(request: Request, env: WorkerEnv): Promise<Response> {
   const url = new URL(request.url);
-  if (url.pathname === "/health") {
+  if ((url.pathname === "/" || url.pathname === "/candidato") && request.method === "GET" && env.ASSETS) {\n    return env.ASSETS.fetch(new Request(new URL("/candidate-portal.html", request.url), request));\n  }\n  if (url.pathname === "/health") {
     return request.method === "GET" ? json({ status: "ok" }) : json({ error: "METHOD_NOT_ALLOWED" }, 405);
   }
   if (url.pathname === "/ready") {
