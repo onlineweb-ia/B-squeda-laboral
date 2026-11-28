@@ -4,7 +4,7 @@ set -euo pipefail
 DB_FILE="$(mktemp)"
 trap 'rm -f "$DB_FILE"' EXIT
 
-sqlite3 -bail "$DB_FILE" < db/schema.sql
+sqlite3 -bail "$DB_FILE" < db/migrations/0001_initial_schema.sql
 sqlite3 -bail "$DB_FILE" < db/migrations/0002_private_candidate_data.sql
 sqlite3 -bail "$DB_FILE" < db/migrations/0003_candidate_cv_profile_drafts.sql
 sqlite3 -bail "$DB_FILE" < db/migrations/0004_manual_candidate_profile.sql
