@@ -171,14 +171,18 @@ test("candidate deletion stays pending on R2 failure and safely completes on ret
       const statement = { sql, values: [], bind(...values) { this.values = values; return this; },
         async first() {
           queries.push(sql);
-          if (sql.includes("FROM candidate_sessions")) return state.candidateExists ? candidate : null;
+          if (sql.includes("FROM candidate_sessions")) {
+            if (sql.includes("deletion_status = 'active'") && state.deletionStatus !== "active") return null;
+            return state.candidateExists ? candidate : null;
+          }
           if (sql.includes("SELECT deletion_status FROM candidates")) return state.candidateExists ? { deletion_status: state.deletionStatus } : null;
+          if (sql.includes("SELECT COUNT(*) AS count FROM cv_documents")) return { count: 0 };
           if (sql.includes("FROM candidate_deletion_requests")) return state.requestStatus ? { status: state.requestStatus } : null;
           return null;
         },
         async all() {
           queries.push(sql);
-          if (sql.includes("FROM cv_documents")) return { results: [{ r2_key: "private/candidates/test/cv/one.pdf" }] };
+          if (sql.includes("FROM cv_documents")) return { results: [{ id: "doc-1234567890123456", r2_key: "private/candidates/test/cv/one.pdf" }] };
           return { results: [] };
         },
         async run() {
@@ -196,6 +200,9 @@ test("candidate deletion stays pending on R2 failure and safely completes on ret
       if (statements.some((statement) => statement.sql.includes("UPDATE candidates SET deletion_status"))) {
         state.deletionStatus = "pending";
         state.requestStatus = "pending";
+        return statements.map(() => ({ success: true, meta: { changes: 1 } }));
+      }
+      if (statements.some((statement) => statement.sql.includes("UPDATE cv_documents SET status = 'deleted'"))) {
         return statements.map(() => ({ success: true, meta: { changes: 1 } }));
       }
       assert.equal(statements.length, 11);
@@ -241,6 +248,7 @@ test("candidate deletion stays pending on R2 failure and safely completes on ret
   assert.equal(state.requestCandidateId, null);
   assert.equal(deletedKeys.length, 2);
   assert.equal(deletedKeys[0], deletedKeys[1]);
+  assert.equal(queries.some((sql) => sql.includes("UPDATE cv_documents SET status = 'deleted'")), true);
   for (const table of ["application_evidence", "audit_events", "applications", "candidate_profile_drafts", "cv_documents", "candidate_consents", "candidate_sessions", "candidate_auth", "candidate_auth_attempts"]) {
     assert.equal(queries.some((sql) => sql.includes("DELETE FROM " + table)), true, "missing cleanup for " + table);
   }
