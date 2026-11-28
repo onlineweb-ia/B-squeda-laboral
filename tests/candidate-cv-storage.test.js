@@ -30,7 +30,7 @@ function makeDependencies(options = {}) {
 const upload = {
   fileName: "../../cv candidato.pdf",
   mimeType: "application/pdf",
-  declaredSize: 12,
+  declaredSize: 10,
   bytes: new TextEncoder().encode("%PDF-1.7\nX")
 };
 
