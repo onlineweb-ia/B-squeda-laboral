@@ -76,3 +76,73 @@ test("manual profile draft creation requires a candidate session", async () => {
   }), { DB });
   assert.equal(response.status, 401);
 });
+
+
+test("personal data export requires a session and excludes storage keys and credentials", async () => {
+  const denied = await worker.fetch(req("/api/privacy/export"), { DB: {
+    prepare() { return { bind() { return this; }, async first() { return null; }, async all() { return { results: [] }; } }; }
+  }});
+  assert.equal(denied.status, 401);
+
+  const candidate = { candidate_id: "candidate-1234567890", email: "ana@example.com", full_name: "Ana", city: "Morón", province: "Buenos Aires" };
+  const DB = {
+    prepare(sql) {
+      return {
+        bind() { return this; },
+        async first() {
+          if (sql.includes("FROM candidate_sessions")) return candidate;
+          if (sql.includes("FROM candidates WHERE id")) return {
+            id: candidate.candidate_id, email: candidate.email, full_name: candidate.full_name,
+            city: candidate.city, province: candidate.province, profile_json: "{}", created_at: "2026-11-28", updated_at: "2026-11-28"
+          };
+          return null;
+        },
+        async all() {
+          if (sql.includes("FROM cv_documents")) return { results: [{
+            id: "doc-1234567890123456", original_file_name: "cv.pdf", content_type: "application/pdf",
+            size_bytes: 1234, sha256: "abc", status: "needs_review", r2_key: "private/secret"
+          }] };
+          return { results: [] };
+        }
+      };
+    }
+  };
+  const response = await worker.fetch(req("/api/privacy/export", "GET", undefined, {
+    cookie: "__Host-laboral_session=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+  }), { DB });
+  assert.equal(response.status, 200);
+  assert.equal(response.headers.get("cache-control"), "no-store");
+  const body = await response.json();
+  assert.equal(body.account.email, "ana@example.com");
+  assert.equal(body.cvDocuments[0].original_file_name, "cv.pdf");
+  assert.equal(body.cvDocuments[0].downloadPath, "/api/privacy/cv/doc-1234567890123456");
+  assert.equal("r2_key" in body.cvDocuments[0], false);
+  assert.equal("password_hash" in body.account, false);
+});
+
+test("CV download is scoped to the authenticated candidate and never exposes the R2 key", async () => {
+  const candidate = { candidate_id: "candidate-1234567890", email: "ana@example.com", full_name: "Ana", city: null, province: null };
+  const DB = {
+    prepare(sql) {
+      return {
+        bind() { return this; },
+        async first() {
+          if (sql.includes("FROM candidate_sessions")) return candidate;
+          if (sql.includes("FROM cv_documents")) return { r2_key: "private/secret", original_file_name: "mi cv.pdf" };
+          return null;
+        },
+        async all() { return { results: [] }; }
+      };
+    }
+  };
+  let requestedKey = "";
+  const CV_BUCKET = { async get(key) { requestedKey = key; return { async arrayBuffer() { return new TextEncoder().encode("%PDF-test").buffer; } }; } };
+  const response = await worker.fetch(req("/api/privacy/cv/doc-1234567890123456", "GET", undefined, {
+    cookie: "__Host-laboral_session=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+  }), { DB, CV_BUCKET });
+  assert.equal(response.status, 200);
+  assert.equal(requestedKey, "private/secret");
+  assert.match(response.headers.get("content-disposition"), /mi_cv.pdf/);
+  assert.equal(response.headers.get("cache-control"), "no-store");
+  assert.equal(await response.text(), "%PDF-test");
+});
