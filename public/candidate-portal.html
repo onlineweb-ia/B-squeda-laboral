@@ -65,6 +65,32 @@ footer{color:var(--muted);font-size:12px;text-align:center;margin-top:24px}
     <h2>Información detectada</h2>
     <div class="notice">Este es un borrador. Todavía no se considera información confirmada. Revisá los datos antes de continuar.</div>
     <div id="draft-fields"></div>
+    <h2 style="margin-top:24px">Revisá y completá tu perfil</h2>
+    <p>Corregí los datos extraídos y completá tus preferencias. Para experiencia, estudios e idiomas podés usar [] si no corresponde.</p>
+    <form id="profile-form">
+      <label>Nombre completo</label><input id="p-fullName" maxlength="120" required>
+      <label>Email</label><input id="p-email" type="email" maxlength="254" required>
+      <label>Teléfono</label><input id="p-phone" maxlength="30" required>
+      <label>Localidad</label><input id="p-city" maxlength="100" required>
+      <label>Provincia</label><input id="p-province" maxlength="100" required>
+      <label>Puestos buscados (separados por coma)</label><input id="p-targetRoles" required>
+      <label>Localidades preferidas (separadas por coma)</label><input id="p-preferredLocations" required>
+      <label>Modalidad</label><select id="p-workModality"><option value="">Seleccionar</option><option value="onsite">Presencial</option><option value="hybrid">Híbrida</option><option value="remote">Remota</option><option value="any">Cualquiera</option></select>
+      <label>Jornada</label><select id="p-workSchedule"><option value="">Seleccionar</option><option value="full_time">Tiempo completo</option><option value="part_time">Medio tiempo</option><option value="shift">Por turnos</option><option value="weekends">Fines de semana</option><option value="any">Cualquiera</option></select>
+      <label>Disponibilidad</label><select id="p-availability"><option value="">Seleccionar</option><option value="immediate">Inmediata</option><option value="within_15_days">Dentro de 15 días</option><option value="within_30_days">Dentro de 30 días</option><option value="negotiable">A convenir</option></select>
+      <label class="check"><input id="p-hasExperience" type="checkbox"><span>Tengo experiencia laboral</span></label>
+      <label>Resumen de experiencia</label><textarea id="p-experienceSummary"></textarea>
+      <label>Experiencia detallada (JSON)</label><textarea id="p-workExperience">[]</textarea>
+      <label>Resumen de formación</label><textarea id="p-educationSummary"></textarea>
+      <label>Estudios (JSON)</label><textarea id="p-education">[]</textarea>
+      <label>Habilidades (separadas por coma)</label><input id="p-skills">
+      <label>Licencias (separadas por coma)</label><input id="p-licenses">
+      <label>Idiomas (JSON)</label><textarea id="p-languages">[]</textarea>
+      <label>Expectativa salarial mensual en ARS (opcional)</label><input id="p-salaryExpectation" type="number" min="0" max="1000000000">
+      <label class="check"><input id="p-salaryNegotiable" type="checkbox"><span>Salario negociable</span></label>
+      <div class="actions"><button type="submit">Guardar cambios</button><button id="confirm-profile" class="secondary" type="button">Confirmar mi perfil</button></div>
+    </form>
+    <p class="muted" id="missing-fields"></p><div id="profile-message" aria-live="polite"></div>
     <p class="muted" id="missing-fields"></p>
   </div>
 </section>
@@ -85,7 +111,26 @@ $("logout").onclick=async()=>{try{await api("/api/auth/logout",{method:"POST"});
 $("upload-form").onsubmit=async e=>{e.preventDefault();const file=$("cv-file").files[0];if(!file)return;const form=new FormData();form.append("cv",file);form.append("consent",String($("cv-consent").checked));$("upload-button").disabled=true;try{const data=await api("/api/cv/upload",{method:"POST",body:form});message($("upload-message"),"CV procesado. Revisá el borrador que aparece debajo.");renderDraft(data.cv)}catch(err){message($("upload-message"),err.message,true)}finally{$("upload-button").disabled=false}};
 async function loadDraft(){try{const data=await api("/api/cv/draft");showWorkspace();if(data.profileDraft)renderDraft(data.profileDraft);else $("draft").classList.add("hidden")}catch(err){showAuth()}}
 loadDraft();
-function renderDraft(draft){$("draft").classList.remove("hidden");const fields=$("draft-fields");fields.innerHTML="";const profile=draft.suggestedProfile||{};for(const [key,value] of Object.entries(profile)){const wrap=document.createElement("div");wrap.className="field";const title=document.createElement("strong");title.textContent=labels[key]||key;const val=document.createElement("span");val.textContent=Array.isArray(value)?value.join(", "):String(value);wrap.append(title,val);const evidence=draft.sourceEvidence?.[key];if(evidence){const note=document.createElement("small");note.className="muted";note.textContent="Página "+evidence.page+" · dato extraído, pendiente de confirmación";wrap.append(note)}fields.append(wrap)}
+
+function splitList(v){return v.split(",").map(x=>x.trim()).filter(Boolean)}
+function populateEditor(p={}) {
+  for(const k of ["fullName","email","phone","city","province","workModality","workSchedule","availability","experienceSummary","educationSummary"]) if(p[k]!==undefined)$("p-"+k).value=p[k];
+  for(const k of ["targetRoles","preferredLocations","skills","licenses"]) $("p-"+k).value=(p[k]||[]).join(", ");
+  $("p-hasExperience").checked=p.hasExperience===true;$("p-salaryNegotiable").checked=p.salaryNegotiable===true;$("p-salaryExpectation").value=p.salaryExpectation??"";
+  for(const k of ["workExperience","education","languages"]) $("p-"+k).value=JSON.stringify(p[k]||[],null,2);
+}
+function collectProfile(){
+ const p={};for(const k of ["fullName","email","phone","city","province","workModality","workSchedule","availability","experienceSummary","educationSummary"])p[k]=$("p-"+k).value.trim();
+ for(const k of ["targetRoles","preferredLocations","skills","licenses"])p[k]=splitList($("p-"+k).value);
+ p.hasExperience=$("p-hasExperience").checked;p.salaryNegotiable=$("p-salaryNegotiable").checked;
+ if($("p-salaryExpectation").value!=="")p.salaryExpectation=Number($("p-salaryExpectation").value);
+ for(const k of ["workExperience","education","languages"]){try{p[k]=JSON.parse($("p-"+k).value)}catch{throw new Error("Formato JSON inválido en "+k)}}
+ return p;
+}
+$("profile-form").onsubmit=async e=>{e.preventDefault();try{const d=await api("/api/cv/draft",{method:"PUT",headers:{"content-type":"application/json"},body:JSON.stringify({profile:collectProfile()})});populateEditor(d.profile);$("missing-fields").textContent=(d.missingRequiredFields||[]).length?"Faltan campos: "+d.missingRequiredFields.join(", "):"Campos obligatorios completos. Revisá todo antes de confirmar.";message($("profile-message"),"Cambios guardados. El perfil todavía no está confirmado.");}catch(err){message($("profile-message"),err.message,true)}};
+$("confirm-profile").onclick=async()=>{if(!window.confirm("¿Revisaste todos los datos y confirmás que son correctos?"))return;try{await api("/api/profile/confirm",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({confirm:true})});message($("profile-message"),"Perfil confirmado.");$("confirm-profile").disabled=true;}catch(err){message($("profile-message"),err.message,true)}};
+
+function renderDraft(draft){$("draft").classList.remove("hidden");populateEditor(draft.suggestedProfile||{});const fields=$("draft-fields");fields.innerHTML="";const profile=draft.suggestedProfile||{};for(const [key,value] of Object.entries(profile)){const wrap=document.createElement("div");wrap.className="field";const title=document.createElement("strong");title.textContent=labels[key]||key;const val=document.createElement("span");val.textContent=Array.isArray(value)?value.join(", "):String(value);wrap.append(title,val);const evidence=draft.sourceEvidence?.[key];if(evidence){const note=document.createElement("small");note.className="muted";note.textContent="Página "+evidence.page+" · dato extraído, pendiente de confirmación";wrap.append(note)}fields.append(wrap)}
 const missing=draft.missingRequiredFields||[];$("missing-fields").textContent=missing.length?"Todavía faltan datos para completar tu perfil: "+missing.map(k=>labels[k]||k).join(", "):"El borrador contiene los campos requeridos detectados."}
 </script>
 </body>
