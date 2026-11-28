@@ -40,3 +40,15 @@ test("logout clears the host-only secure session cookie", async () => {
   assert.match(response.headers.get("set-cookie"), /HttpOnly; Secure; SameSite=Lax/);
   assert.match(response.headers.get("set-cookie"), /Max-Age=0/);
 });
+
+test("candidate portal is served through the same-origin assets binding", async () => {
+  const assets = { async fetch(request) {
+    assert.equal(new URL(request.url).pathname, "/candidate-portal.html");
+    return new Response("<!doctype html><title>Mi perfil laboral</title>", {
+      headers: { "content-type": "text/html; charset=utf-8" }
+    });
+  } };
+  const response = await worker.fetch(req("/candidato"), { ASSETS: assets });
+  assert.equal(response.status, 200);
+  assert.match(await response.text(), /Mi perfil laboral/);
+});
