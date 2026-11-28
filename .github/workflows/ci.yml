@@ -15,3 +15,5 @@ jobs:
       - run: npm install
       - run: npm run typecheck
       - run: npm test
+      - name: Verify D1 schema and migrations
+        run: bash tests/verify-d1-migrations.sh

@@ -35,7 +35,7 @@ function field(value: string | string[], page: number, evidence: string, confide
  * job titles, experience duration, education status, availability or preferences.
  */
 export class ConservativeCvFieldParser implements CvFieldParser {
-  async parse(pages: string[]): Promise<Record<SupportedField, CvExtractedField>> {
+  async parse(pages: string[]): Promise<Partial<Record<SupportedField, CvExtractedField>>> {
     if (!Array.isArray(pages) || pages.length === 0 || pages.length > MAX_PAGES) {
       throw new Error("CV_PARSER_PAGE_COUNT_INVALID");
     }
@@ -83,6 +83,6 @@ export class ConservativeCvFieldParser implements CvFieldParser {
       }
     }
 
-    return output as Record<SupportedField, CvExtractedField>;
+    return output;
   }
 }

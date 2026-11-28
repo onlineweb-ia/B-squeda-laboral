@@ -16,7 +16,7 @@ export interface CvTextExtractor {
 }
 
 export interface CvFieldParser {
-  parse(pages: string[]): Promise<Record<string, CvExtractedField>>;
+  parse(pages: string[]): Promise<Partial<Record<string, CvExtractedField>>>;
 }
 
 export interface CvUploadInput {
@@ -30,7 +30,7 @@ export interface CvDraft {
   status: "needs_review";
   originalFileName: string;
   pageCount: number;
-  fields: Record<string, CvExtractedField & { confirmedByCandidate: false }>;
+  fields: Partial<Record<string, CvExtractedField & { confirmedByCandidate: false }>>;
   warnings: string[];
 }
 
