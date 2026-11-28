@@ -115,6 +115,7 @@ test("personal data export requires a session and excludes storage keys and cred
   const body = await response.json();
   assert.equal(body.account.email, "ana@example.com");
   assert.equal(body.cvDocuments[0].original_file_name, "cv.pdf");
+  assert.equal(body.cvDocuments[0].downloadPath, "/api/privacy/cv/doc-1234567890123456");
   assert.equal("r2_key" in body.cvDocuments[0], false);
   assert.equal("password_hash" in body.account, false);
 });
