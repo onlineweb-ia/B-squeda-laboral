@@ -413,7 +413,7 @@ async function confirmCandidateProfile(request: Request, env: WorkerEnv): Promis
   const now = new Date().toISOString();
   for (const key of Object.keys(validation.normalized)) evidence[key] = { source: "candidate_review", confirmedByCandidate: true, confirmedAt: now };
   const results = await env.DB.batch([
-    env.DB.prepare("UPDATE candidates SET full_name = ?, city = ?, province = ?, profile_json = ?, updated_at = ? WHERE id = ?")
+    env.DB.prepare("UPDATE candidates SET full_name = ?, city = ?, province = ?, profile_json = ?, updated_at = ? WHERE id = ? AND deletion_status = 'active'")
       .bind(validation.normalized.fullName, validation.normalized.city, validation.normalized.province, JSON.stringify(validation.normalized), now, candidate.candidate_id),
     env.DB.prepare(`UPDATE candidate_profile_drafts SET source_evidence_json = ?, missing_required_fields_json = '[]', status = 'confirmed', confirmed_at = ?, updated_at = ? WHERE id = ? AND candidate_id = ? AND status = 'needs_candidate_review'
       AND EXISTS (SELECT 1 FROM candidates WHERE id = ? AND deletion_status = 'active')`)
