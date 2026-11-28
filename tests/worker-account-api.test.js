@@ -146,3 +146,115 @@ test("CV download is scoped to the authenticated candidate and never exposes the
   assert.equal(response.headers.get("cache-control"), "no-store");
   assert.equal(await response.text(), "%PDF-test");
 });
+
+
+test("account deletion requires same-origin explicit confirmation", async () => {
+  const noOrigin = await worker.fetch(new Request("https://app.example.test/api/privacy/delete", {
+    method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ confirm: true })
+  }), { DB: {} });
+  assert.equal(noOrigin.status, 403);
+  const noConfirm = await worker.fetch(req("/api/privacy/delete", "POST", JSON.stringify({ confirm: false }), {
+    "content-type": "application/json"
+  }), { DB: {} });
+  assert.equal(noConfirm.status, 400);
+});
+
+test("candidate deletion stays pending on R2 failure and safely completes on retry", async () => {
+  const candidate = {
+    candidate_id: "candidate-1234567890", email: "ana@example.com",
+    full_name: "Ana", city: "Morón", province: "Buenos Aires"
+  };
+  const state = { candidateExists: true, deletionStatus: "active", requestStatus: null, requestCandidateId: candidate.candidate_id };
+  const queries = [];
+  const DB = {
+    prepare(sql) {
+      const statement = { sql, values: [], bind(...values) { this.values = values; return this; },
+        async first() {
+          queries.push(sql);
+          if (sql.includes("FROM candidate_sessions")) return state.candidateExists ? candidate : null;
+          if (sql.includes("SELECT deletion_status FROM candidates")) return state.candidateExists ? { deletion_status: state.deletionStatus } : null;
+          if (sql.includes("FROM candidate_deletion_requests")) return state.requestStatus ? { status: state.requestStatus } : null;
+          return null;
+        },
+        async all() {
+          queries.push(sql);
+          if (sql.includes("FROM cv_documents")) return { results: [{ r2_key: "private/candidates/test/cv/one.pdf" }] };
+          return { results: [] };
+        },
+        async run() {
+          queries.push(sql);
+          if (sql.includes("UPDATE candidate_deletion_requests SET failure_code")) {
+            state.failureCode = this.values[0];
+          }
+          return { success: true, meta: { changes: 1 } };
+        }
+      };
+      return statement;
+    },
+    async batch(statements) {
+      queries.push(...statements.map((statement) => statement.sql));
+      if (statements.some((statement) => statement.sql.includes("UPDATE candidates SET deletion_status"))) {
+        state.deletionStatus = "pending";
+        state.requestStatus = "pending";
+        return statements.map(() => ({ success: true, meta: { changes: 1 } }));
+      }
+      assert.equal(statements.length, 11);
+      state.requestStatus = "completed";
+      state.requestCandidateId = null;
+      state.candidateExists = false;
+      return statements.map((statement, index) => ({
+        success: true, meta: { changes: index === 10 ? 1 : 0 }
+      }));
+    }
+  };
+  let failStorage = true;
+  const deletedKeys = [];
+  const CV_BUCKET = {
+    async delete(key) {
+      deletedKeys.push(key);
+      if (failStorage) throw new Error("temporary R2 failure");
+    }
+  };
+  const headers = {
+    "content-type": "application/json",
+    cookie: "__Host-laboral_session=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+  };
+  const first = await worker.fetch(req("/api/privacy/delete", "POST", JSON.stringify({ confirm: true }), headers), { DB, CV_BUCKET });
+  assert.equal(first.status, 503);
+  assert.equal((await first.json()).status, "deletion_pending");
+  assert.equal(state.candidateExists, true);
+  assert.equal(state.deletionStatus, "pending");
+  assert.equal(state.requestStatus, "pending");
+  assert.equal(state.failureCode, "storage_cleanup_failed");
+  assert.equal(queries.some((sql) => sql.includes("DELETE FROM candidates")), false);
+
+  const blocked = await worker.fetch(req("/api/cv/draft"), { DB });
+  assert.equal(blocked.status, 401);
+
+  failStorage = false;
+  const retry = await worker.fetch(req("/api/privacy/delete", "POST", JSON.stringify({ confirm: true }), headers), { DB, CV_BUCKET });
+  assert.equal(retry.status, 200);
+  assert.equal((await retry.json()).status, "deleted");
+  assert.equal(retry.headers.get("set-cookie").includes("Max-Age=0"), true);
+  assert.equal(state.candidateExists, false);
+  assert.equal(state.requestStatus, "completed");
+  assert.equal(state.requestCandidateId, null);
+  assert.equal(deletedKeys.length, 2);
+  assert.equal(deletedKeys[0], deletedKeys[1]);
+  for (const table of ["application_evidence", "audit_events", "applications", "candidate_profile_drafts", "cv_documents", "candidate_consents", "candidate_sessions", "candidate_auth", "candidate_auth_attempts"]) {
+    assert.equal(queries.some((sql) => sql.includes("DELETE FROM " + table)), true, "missing cleanup for " + table);
+  }
+});
+
+test("deletion route rejects unauthenticated requests and never runs cleanup without a session", async () => {
+  let batches = 0;
+  const DB = {
+    prepare() { return { bind() { return this; }, async first() { return null; }, async all() { return { results: [] }; }, async run() { return { success: true }; } }; },
+    async batch() { batches++; return []; }
+  };
+  const response = await worker.fetch(req("/api/privacy/delete", "POST", JSON.stringify({ confirm: true }), {
+    "content-type": "application/json"
+  }), { DB, CV_BUCKET: { async delete() {} } });
+  assert.equal(response.status, 401);
+  assert.equal(batches, 0);
+});
