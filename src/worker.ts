@@ -454,7 +454,15 @@ async function exportCandidateData(request: Request, env: WorkerEnv): Promise<Re
       account,
       consents: consents.results ?? [],
       cvDocuments: (documents.results ?? []).map((document) => ({
-        ...document,
+        id: document.id,
+        original_file_name: document.original_file_name,
+        content_type: document.content_type,
+        size_bytes: document.size_bytes,
+        sha256: document.sha256,
+        status: document.status,
+        created_at: document.created_at,
+        updated_at: document.updated_at,
+        deleted_at: document.deleted_at,
         downloadPath: `/api/privacy/cv/${document.id}`
       })),
       profileDrafts: (drafts.results ?? []).map((draft) => ({
