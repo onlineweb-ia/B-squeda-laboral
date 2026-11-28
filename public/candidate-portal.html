@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#f6f7f5">
+<title>Mi perfil laboral</title>
+<style>
+:root{color-scheme:light;--ink:#17211d;--muted:#68736d;--line:#dce3de;--paper:#fff;--bg:#f4f6f3;--accent:#176b4a;--soft:#e8f2ec;--danger:#a33333}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,-apple-system,Segoe UI,sans-serif}
+main{width:min(100% - 28px,680px);margin:36px auto 60px}
+header{margin-bottom:24px}h1{font-size:clamp(28px,7vw,40px);line-height:1.1;letter-spacing:-1.2px;margin:0 0 10px}h2{font-size:20px;margin:0 0 14px}p{color:var(--muted);margin:6px 0 0}
+.card{background:var(--paper);border:1px solid var(--line);border-radius:18px;padding:22px;margin:14px 0;box-shadow:0 5px 24px #17211d08}
+label{display:block;font-weight:600;font-size:14px;margin:14px 0 6px}input[type=email],input[type=password],input[type=text],input[type=file]{width:100%;border:1px solid var(--line);border-radius:10px;padding:12px;font:inherit;background:#fff}
+button{border:0;border-radius:10px;background:var(--accent);color:#fff;font:600 15px system-ui;padding:13px 18px;min-height:46px;cursor:pointer}
+button.secondary{background:var(--soft);color:var(--accent)}button:disabled{opacity:.55;cursor:wait}
+.actions{display:flex;gap:10px;flex-wrap:wrap;margin-top:18px}.tabs{display:flex;gap:8px}.tabs button{flex:1}.tabs .active{background:var(--accent);color:white}
+.notice{background:var(--soft);border-radius:10px;padding:12px;color:#24543d;font-size:14px}
+.error{background:#fbecec;color:var(--danger);padding:12px;border-radius:10px}.muted{color:var(--muted);font-size:14px}
+.check{display:flex;gap:10px;align-items:flex-start;font-size:14px;font-weight:400}.check input{margin-top:5px}
+.hidden{display:none!important}.field{padding:12px 0;border-bottom:1px solid var(--line)}.field:last-child{border:0}.field strong{display:block;font-size:13px;color:var(--muted);font-weight:600}.field span{display:block;overflow-wrap:anywhere}
+.pill{display:inline-block;background:var(--soft);color:var(--accent);padding:4px 9px;border-radius:30px;font-size:12px;font-weight:700}
+footer{color:var(--muted);font-size:12px;text-align:center;margin-top:24px}
+</style>
+</head>
+<body>
+<main>
+<header>
+  <div class="pill">BUSCADOR LABORAL</div>
+  <h1>Tu perfil laboral,<br>en un solo lugar.</h1>
+  <p>Creá tu cuenta, cargá tu CV y revisá la información que el sistema pudo extraer. Tus datos quedan asociados a tu cuenta.</p>
+</header>
+<section class="card" id="auth">
+  <div class="tabs">
+    <button id="tab-register" class="active" type="button">Crear cuenta</button>
+    <button id="tab-login" class="secondary" type="button">Ingresar</button>
+  </div>
+  <form id="register-form">
+    <label for="name">Nombre y apellido</label><input id="name" name="fullName" type="text" maxlength="120" autocomplete="name" required>
+    <label for="reg-email">Correo electrónico</label><input id="reg-email" name="email" type="email" maxlength="254" autocomplete="email" required>
+    <label for="reg-password">Contraseña</label><input id="reg-password" name="password" type="password" minlength="12" maxlength="128" autocomplete="new-password" required>
+    <label class="check"><input id="data-policy" type="checkbox" required><span>Acepto el tratamiento de los datos necesarios para crear y administrar mi cuenta. Puedo solicitar su eliminación.</span></label>
+    <div class="actions"><button type="submit">Crear mi cuenta</button></div>
+  </form>
+  <form id="login-form" class="hidden">
+    <label for="login-email">Correo electrónico</label><input id="login-email" name="email" type="email" autocomplete="email" required>
+    <label for="login-password">Contraseña</label><input id="login-password" name="password" type="password" maxlength="128" autocomplete="current-password" required>
+    <div class="actions"><button type="submit">Ingresar</button></div>
+  </form>
+  <div id="auth-message" aria-live="polite"></div>
+</section>
+<section class="card hidden" id="workspace">
+  <div style="display:flex;justify-content:space-between;gap:12px;align-items:center">
+    <div><div class="pill">CUENTA ACTIVA</div><h2 style="margin:8px 0 0">Tu currículum</h2></div>
+    <button class="secondary" id="logout" type="button">Cerrar sesión</button>
+  </div>
+  <p>Subí tu CV en PDF. El archivo se guarda en un espacio privado y el sistema prepara un borrador para que lo revises.</p>
+  <form id="upload-form">
+    <label for="cv-file">Archivo PDF (máximo 10 MB)</label><input id="cv-file" type="file" accept="application/pdf,.pdf" required>
+    <label class="check"><input id="cv-consent" type="checkbox" required><span>Autorizo guardar este CV y extraer sus datos para preparar mi perfil laboral.</span></label>
+    <div class="actions"><button id="upload-button" type="submit">Cargar y analizar CV</button></div>
+  </form>
+  <div id="upload-message" aria-live="polite"></div>
+  <div id="draft" class="hidden" style="margin-top:22px">
+    <h2>Información detectada</h2>
+    <div class="notice">Este es un borrador. Todavía no se considera información confirmada. Revisá los datos antes de continuar.</div>
+    <div id="draft-fields"></div>
+    <p class="muted" id="missing-fields"></p>
+  </div>
+</section>
+<footer>No compartas contraseñas. El sistema no envía postulaciones automáticamente en esta etapa.</footer>
+</main>
+<script>
+const $=id=>document.getElementById(id);
+const labels={fullName:"Nombre completo",email:"Correo",phone:"Teléfono",city:"Localidad",province:"Provincia",experienceSummary:"Experiencia",educationSummary:"Formación",skills:"Habilidades",licenses:"Licencias y certificaciones"};
+function message(target,text,error=false){target.innerHTML="";const el=document.createElement("div");el.className=error?"error":"notice";el.textContent=text;target.append(el)}
+async function api(path,options={}){const response=await fetch(path,{credentials:"same-origin",...options});let data={};try{data=await response.json()}catch{}if(!response.ok)throw new Error(data.message||data.error||"No se pudo completar la operación");return data}
+function showWorkspace(){ $("auth").classList.add("hidden");$("workspace").classList.remove("hidden");loadDraft() }
+function showAuth(){ $("workspace").classList.add("hidden");$("auth").classList.remove("hidden") }
+$("tab-register").onclick=()=>{ $("register-form").classList.remove("hidden");$("login-form").classList.add("hidden");$("tab-register").className="active";$("tab-login").className="secondary" };
+$("tab-login").onclick=()=>{ $("login-form").classList.remove("hidden");$("register-form").classList.add("hidden");$("tab-login").className="active";$("tab-register").className="secondary" };
+$("register-form").onsubmit=async e=>{e.preventDefault();const f=new FormData(e.currentTarget);try{await api("/api/auth/register",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({fullName:f.get("fullName"),email:f.get("email"),password:f.get("password"),acceptDataPolicy:$("data-policy").checked})});showWorkspace()}catch(err){message($("auth-message"),err.message,true)}};
+$("login-form").onsubmit=async e=>{e.preventDefault();const f=new FormData(e.currentTarget);try{await api("/api/auth/login",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({email:f.get("email"),password:f.get("password")})});showWorkspace()}catch(err){message($("auth-message"),err.message,true)}};
+$("logout").onclick=async()=>{try{await api("/api/auth/logout",{method:"POST"});showAuth()}catch(err){message($("upload-message"),err.message,true)}};
+$("upload-form").onsubmit=async e=>{e.preventDefault();const file=$("cv-file").files[0];if(!file)return;const form=new FormData();form.append("cv",file);form.append("consent",String($("cv-consent").checked));$("upload-button").disabled=true;try{const data=await api("/api/cv/upload",{method:"POST",body:form});message($("upload-message"),"CV procesado. Revisá el borrador que aparece debajo.");renderDraft(data.cv)}catch(err){message($("upload-message"),err.message,true)}finally{$("upload-button").disabled=false}};
+async function loadDraft(){try{const data=await api("/api/cv/draft");if(data.profileDraft)renderDraft(data.profileDraft);else $("draft").classList.add("hidden")}catch(err){if(err.message==="AUTH_REQUIRED")showAuth();else message($("upload-message"),err.message,true)}}
+function renderDraft(draft){$("draft").classList.remove("hidden");const fields=$("draft-fields");fields.innerHTML="";const profile=draft.suggestedProfile||{};for(const [key,value] of Object.entries(profile)){const wrap=document.createElement("div");wrap.className="field";const title=document.createElement("strong");title.textContent=labels[key]||key;const val=document.createElement("span");val.textContent=Array.isArray(value)?value.join(", "):String(value);wrap.append(title,val);const evidence=draft.sourceEvidence?.[key];if(evidence){const note=document.createElement("small");note.className="muted";note.textContent="Página "+evidence.page+" · dato extraído, pendiente de confirmación";wrap.append(note)}fields.append(wrap)}
+const missing=draft.missingRequiredFields||[];$("missing-fields").textContent=missing.length?"Todavía faltan datos para completar tu perfil: "+missing.map(k=>labels[k]||k).join(", "):"El borrador contiene los campos requeridos detectados."}
+</script>
+</body>
+</html>
