@@ -3,14 +3,12 @@ import assert from "node:assert/strict";
 import { UnpdfTextExtractor } from "../dist/services/unpdf-text-extractor.js";
 import { createCvDraft } from "../dist/services/cv-ingestion.js";
 
-// Build a small, standards-compliant PDF with a real selectable text layer.
-// The fixture is synthetic and contains no personal data.
+// Synthetic, standards-compliant PDF with selectable text; no personal data.
 function createTextPdf(lines) {
-  const escaped = lines.map((line) => line.replace(/[\\\\()]/g, "\\\\const escaped = lines.map((line) => line.replaceAll("\\\\", "\\\\\\\\").replaceAll("(", "\\\\(").replaceAll(")", "\\\\)"));"));
   const commands = ["BT", "/F1 12 Tf", "72 720 Td"];
-  escaped.forEach((line, index) => {
+  lines.forEach((line, index) => {
     if (index > 0) commands.push("0 -18 Td");
-    commands.push(`(${line}) Tj`);
+    commands.push("(" + line + ") Tj");
   });
   commands.push("ET");
   const stream = commands.join("\n");
@@ -19,20 +17,20 @@ function createTextPdf(lines) {
     "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
     "<< /Type /Page /Parent 2 0 R /Resources << /Font << /F1 4 0 R >> >> /MediaBox [0 0 612 792] /Contents 5 0 R >>",
     "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
-    `<< /Length ${Buffer.byteLength(stream)} >>\nstream\n${stream}\nendstream`
+    "<< /Length " + Buffer.byteLength(stream) + " >>\nstream\n" + stream + "\nendstream"
   ];
   let pdf = "%PDF-1.4\n";
   const offsets = [0];
   for (const [index, body] of objects.entries()) {
     offsets.push(Buffer.byteLength(pdf));
-    pdf += `${index + 1} 0 obj\n${body}\nendobj\n`;
+    pdf += (index + 1) + " 0 obj\n" + body + "\nendobj\n";
   }
   const xrefOffset = Buffer.byteLength(pdf);
-  pdf += `xref\n0 ${objects.length + 1}\n0000000000 65535 f \n`;
+  pdf += "xref\n0 " + (objects.length + 1) + "\n0000000000 65535 f \n";
   for (const offset of offsets.slice(1)) {
-    pdf += `${String(offset).padStart(10, "0")} 00000 n \n`;
+    pdf += String(offset).padStart(10, "0") + " 00000 n \n";
   }
-  pdf += `trailer\n<< /Size ${objects.length + 1} /Root 1 0 R >>\nstartxref\n${xrefOffset}\n%%EOF`;
+  pdf += "trailer\n<< /Size " + (objects.length + 1) + " /Root 1 0 R >>\nstartxref\n" + xrefOffset + "\n%%EOF";
   return new Uint8Array(Buffer.from(pdf, "binary"));
 }
 
@@ -53,7 +51,7 @@ describe("UnpdfTextExtractor", () => {
       declaredSize: bytes.byteLength,
       bytes
     }, new UnpdfTextExtractor(), {
-      async parse(pages) {
+      async parse() {
         return {
           fullName: {
             value: "Carlos Perez",
