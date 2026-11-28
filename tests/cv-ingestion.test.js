@@ -73,12 +73,13 @@ describe("CV extraction and review draft", () => {
     }, {
       async parse() {
         return {
+          validName: { value: "Ana", page: 1, evidence: "Nombre: Ana", confidence: 0.9 },
           badPage: { value: "Ana", page: 2, evidence: "Ana", confidence: 0.9 },
           badConfidence: { value: "Ana", page: 1, evidence: "Ana", confidence: 2 }
         };
       }
     });
-    assert.equal(Object.keys(draft.fields).length, 0);
+    assert.equal(Object.keys(draft.fields).length, 1);
     assert.equal(draft.warnings.length, 2);
   });
 });
