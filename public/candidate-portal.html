@@ -11,7 +11,7 @@
 main{width:min(100% - 28px,680px);margin:36px auto 60px}
 header{margin-bottom:24px}h1{font-size:clamp(28px,7vw,40px);line-height:1.1;letter-spacing:-1.2px;margin:0 0 10px}h2{font-size:20px;margin:0 0 14px}p{color:var(--muted);margin:6px 0 0}
 .card{background:var(--paper);border:1px solid var(--line);border-radius:18px;padding:22px;margin:14px 0;box-shadow:0 5px 24px #17211d08}
-label{display:block;font-weight:600;font-size:14px;margin:14px 0 6px}input[type=email],input[type=password],input[type=text],input[type=file]{width:100%;border:1px solid var(--line);border-radius:10px;padding:12px;font:inherit;background:#fff}
+label{display:block;font-weight:600;font-size:14px;margin:14px 0 6px}input[type=email],input[type=password],input[type=text],input[type=number],input[type=file],select,textarea{width:100%;border:1px solid var(--line);border-radius:10px;padding:12px;font:inherit;background:#fff}
 button{border:0;border-radius:10px;background:var(--accent);color:#fff;font:600 15px system-ui;padding:13px 18px;min-height:46px;cursor:pointer}
 button.secondary{background:var(--soft);color:var(--accent)}button:disabled{opacity:.55;cursor:wait}
 .actions{display:flex;gap:10px;flex-wrap:wrap;margin-top:18px}.tabs{display:flex;gap:8px}.tabs button{flex:1}.tabs .active{background:var(--accent);color:white}
@@ -91,7 +91,6 @@ footer{color:var(--muted);font-size:12px;text-align:center;margin-top:24px}
       <div class="actions"><button type="submit">Guardar cambios</button><button id="confirm-profile" class="secondary" type="button">Confirmar mi perfil</button></div>
     </form>
     <p class="muted" id="missing-fields"></p><div id="profile-message" aria-live="polite"></div>
-    <p class="muted" id="missing-fields"></p>
   </div>
 </section>
 <footer>No compartas contraseñas. El sistema no envía postulaciones automáticamente en esta etapa.</footer>
