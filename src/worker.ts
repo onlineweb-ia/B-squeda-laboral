@@ -15,6 +15,7 @@ interface D1Result { success: boolean; meta?: { changes?: number }; }
 interface D1Statement {
   bind(...values: unknown[]): D1Statement;
   first<T = unknown>(): Promise<T | null>;
+  all<T = unknown>(): Promise<{ results: T[] }>;
   run(): Promise<D1Result>;
 }
 export interface D1Database { prepare(query: string): D1Statement; batch<T = unknown>(statements: D1Statement[]): Promise<D1Result[]>; }
