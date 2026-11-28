@@ -3,7 +3,7 @@ on:
   push:
     branches: ["main", "mvp/**", "system/**"]
   pull_request:
-    branches: ["main"]
+    branches: ["main", "system/**"]
 jobs:
   verify:
     runs-on: ubuntu-latest
