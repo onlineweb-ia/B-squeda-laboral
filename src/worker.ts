@@ -329,7 +329,7 @@ async function updateCvDraft(request: Request, env: WorkerEnv): Promise<Response
   merged.profile.salaryCurrency = "ARS"; merged.profile.salaryPeriod = "monthly";
   const validation = validateCandidateProfileDraft(merged.profile);
   const now = new Date().toISOString();
-  for (const key of merged.changedFields) evidence[key] = { source: "candidate", confirmedByCandidate: true, confirmedAt: now };
+  for (const key of merged.changedFields) evidence[key] = { source: "candidate_edit", reviewedByCandidate: true, reviewedAt: now, confirmedByCandidate: false };
   const saved = await env.DB.prepare(`UPDATE candidate_profile_drafts SET suggested_profile_json = ?, source_evidence_json = ?, missing_required_fields_json = ?, updated_at = ? WHERE id = ? AND candidate_id = ? AND status = 'needs_candidate_review'`).bind(JSON.stringify(merged.profile), JSON.stringify(evidence), JSON.stringify(validation.missingRequiredFields), now, draft.id, candidate.candidate_id).run();
   if (!saved.success || (saved.meta?.changes ?? 1) < 1) return json({ error: "PROFILE_SAVE_FAILED" }, 500);
   return json({ status: "saved_for_review", profile: merged.profile, missingRequiredFields: validation.missingRequiredFields, validationErrors: validation.errors });
