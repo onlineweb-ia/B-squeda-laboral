@@ -426,6 +426,23 @@ async function confirmCandidateProfile(request: Request, env: WorkerEnv): Promis
   return json({ status: "confirmed", profile: validation.normalized });
 }
 
+async function getCandidateDeletionStatus(request: Request, env: WorkerEnv): Promise<Response> {
+  if (!env.DB) return json({ error: "SERVICE_NOT_READY" }, 503);
+  const candidate = await candidateForDeletion(request, env.DB);
+  if (!candidate) return json({ error: "AUTH_REQUIRED" }, 401);
+  const deletion = await env.DB.prepare(
+    "SELECT status, failure_code, created_at, updated_at FROM candidate_deletion_requests WHERE candidate_id = ? LIMIT 1"
+  ).bind(candidate.candidate_id).first<{ status: string; failure_code: string | null; created_at: string; updated_at: string }>();
+  if (!deletion || deletion.status !== "pending") return json({ status: "active" });
+  return json({
+    status: "deletion_pending",
+    retryable: true,
+    failureCode: deletion.failure_code,
+    requestedAt: deletion.created_at,
+    updatedAt: deletion.updated_at
+  });
+}
+
 async function deleteCandidateData(request: Request, env: WorkerEnv): Promise<Response> {
   if (!env.DB) return json({ error: "SERVICE_NOT_READY" }, 503);
   if (!validOrigin(request)) return json({ error: "ORIGIN_NOT_ALLOWED" }, 403);
@@ -669,6 +686,9 @@ export async function handleRequest(request: Request, env: WorkerEnv): Promise<R
       await env.DB.prepare("SELECT 1 AS ready").first();
       return json({ status: "ready" });
     } catch { return json({ status: "not_ready" }, 503); }
+  }
+  if (url.pathname === "/api/privacy/deletion-status") {
+    return request.method === "GET" ? getCandidateDeletionStatus(request, env) : json({ error: "METHOD_NOT_ALLOWED" }, 405);
   }
   if (url.pathname === "/api/privacy/delete") {
     return request.method === "POST" ? deleteCandidateData(request, env) : json({ error: "METHOD_NOT_ALLOWED" }, 405);
