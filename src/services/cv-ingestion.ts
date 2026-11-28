@@ -6,6 +6,23 @@ import type {
 } from "../domain/cv.js";
 import { validateCvUpload } from "../policy/cv-upload.js";
 
+function normalizeEvidenceText(value: string): string {
+  return value.normalize("NFD").replace(/[\\u0300-\\u036f]/g, "")
+    .toLocaleLowerCase("es-AR").replace(/[^a-z0-9]+/g, " ").trim();
+}
+
+function valueIsGrounded(value: string | string[] | number, evidence: string): boolean {
+  if (typeof value === "number") {
+    return Number.isFinite(value) && evidence.replace(/\\D/g, "").includes(String(value));
+  }
+  const values = Array.isArray(value) ? value : [value];
+  const normalizedEvidence = normalizeEvidenceText(evidence);
+  return values.length > 0 && values.every((item) => {
+    const normalizedValue = normalizeEvidenceText(item);
+    return normalizedValue.length > 0 && normalizedEvidence.includes(normalizedValue);
+  });
+}
+
 export async function createCvDraft(
   upload: CvUploadInput,
   extractor: CvTextExtractor,
@@ -55,6 +72,10 @@ export async function createCvDraft(
     if (!(typeof field.value === "string" || typeof field.value === "number" ||
           (Array.isArray(field.value) && field.value.every((item) => typeof item === "string")))) {
       warnings.push(`FIELD_VALUE_INVALID:${key}`);
+      continue;
+    }
+    if (!valueIsGrounded(field.value, evidence)) {
+      warnings.push(`FIELD_VALUE_NOT_GROUNDED:${key}`);
       continue;
     }
     fields[key] = { ...field, evidence, confirmedByCandidate: false };
