@@ -36,7 +36,7 @@ if sqlite3 "$DB_FILE" "INSERT INTO cv_documents VALUES ('cv-large','candidate-te
   exit 1
 fi
 
-sqlite3 -bail "$DB_FILE" "DELETE FROM candidates WHERE id='candidate-test';"
+sqlite3 -bail "$DB_FILE" "PRAGMA foreign_keys = ON; DELETE FROM candidates WHERE id='candidate-test';"
 REMAINING="$(sqlite3 "$DB_FILE" "SELECT (SELECT count(*) FROM candidate_auth) || '|' || (SELECT count(*) FROM candidate_sessions) || '|' || (SELECT count(*) FROM cv_documents);")"
 test "$REMAINING" = "0|0|0"
 
