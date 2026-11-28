@@ -266,3 +266,31 @@ test("deletion route rejects unauthenticated requests and never runs cleanup wit
   assert.equal(response.status, 401);
   assert.equal(batches, 0);
 });
+
+
+test("pending deletion status remains available to the same session after a reload", async () => {
+  const candidate = { candidate_id: "candidate-1234567890", email: "ana@example.com", full_name: "Ana", city: null, province: null };
+  const DB = {
+    prepare(sql) {
+      return {
+        bind() { return this; },
+        async first() {
+          if (sql.includes("FROM candidate_sessions")) return candidate;
+          if (sql.includes("FROM candidate_deletion_requests")) return {
+            status: "pending", failure_code: "storage_cleanup_failed",
+            created_at: "2026-11-28T10:00:00.000Z", updated_at: "2026-11-28T10:01:00.000Z"
+          };
+          return null;
+        }
+      };
+    }
+  };
+  const response = await worker.fetch(req("/api/privacy/deletion-status", "GET", undefined, {
+    cookie: "__Host-laboral_session=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+  }), { DB });
+  assert.equal(response.status, 200);
+  const body = await response.json();
+  assert.equal(body.status, "deletion_pending");
+  assert.equal(body.retryable, true);
+  assert.equal(body.failureCode, "storage_cleanup_failed");
+});
