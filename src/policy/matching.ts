@@ -87,8 +87,12 @@ export function scoreCandidateForJob(
   factors.push({ factor: "schedule", points: scheduleMatch ? WEIGHTS.schedule : 0, maxPoints: WEIGHTS.schedule,
     explanation: scheduleMatch ? "La jornada es compatible" : "La jornada no coincide con la preferencia del candidato" });
 
-  const skillCoverage = overlapScore(job.requiredSkills, profile.skills) * 0.8 +
-    overlapScore(job.preferredSkills, profile.skills) * 0.2;
+  const requiredSkillCoverage = overlapScore(job.requiredSkills, profile.skills);
+  const preferredSkillCoverage = overlapScore(job.preferredSkills, profile.skills);
+  const skillCoverage = job.requiredSkills.length && job.preferredSkills.length
+    ? requiredSkillCoverage * 0.8 + preferredSkillCoverage * 0.2
+    : job.requiredSkills.length ? requiredSkillCoverage
+    : job.preferredSkills.length ? preferredSkillCoverage : 1;
   const skillsPoints = Math.round(skillCoverage * WEIGHTS.skills);
   const missingSkills = job.requiredSkills.filter((item) => !includesEquivalent(profile.skills, item));
   factors.push({ factor: "skills", points: skillsPoints, maxPoints: WEIGHTS.skills,
