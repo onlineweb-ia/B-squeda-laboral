@@ -78,7 +78,7 @@ footer{color:var(--muted);font-size:12px;text-align:center;margin-top:24px}
       <label>Modalidad</label><select id="p-workModality"><option value="">Seleccionar</option><option value="onsite">Presencial</option><option value="hybrid">Híbrida</option><option value="remote">Remota</option><option value="any">Cualquiera</option></select>
       <label>Jornada</label><select id="p-workSchedule"><option value="">Seleccionar</option><option value="full_time">Tiempo completo</option><option value="part_time">Medio tiempo</option><option value="shift">Por turnos</option><option value="weekends">Fines de semana</option><option value="any">Cualquiera</option></select>
       <label>Disponibilidad</label><select id="p-availability"><option value="">Seleccionar</option><option value="immediate">Inmediata</option><option value="within_15_days">Dentro de 15 días</option><option value="within_30_days">Dentro de 30 días</option><option value="negotiable">A convenir</option></select>
-      <label class="check"><input id="p-hasExperience" type="checkbox"><span>Tengo experiencia laboral</span></label>
+      <label>¿Tenés experiencia laboral?</label><select id="p-hasExperience" required><option value="">Seleccionar</option><option value="true">Sí</option><option value="false">No</option></select>
       <label>Resumen de experiencia</label><textarea id="p-experienceSummary"></textarea>
       <label>Experiencia detallada (JSON)</label><textarea id="p-workExperience">[]</textarea>
       <label>Resumen de formación</label><textarea id="p-educationSummary"></textarea>
@@ -87,7 +87,7 @@ footer{color:var(--muted);font-size:12px;text-align:center;margin-top:24px}
       <label>Licencias (separadas por coma)</label><input id="p-licenses">
       <label>Idiomas (JSON)</label><textarea id="p-languages">[]</textarea>
       <label>Expectativa salarial mensual en ARS (opcional)</label><input id="p-salaryExpectation" type="number" min="0" max="1000000000">
-      <label class="check"><input id="p-salaryNegotiable" type="checkbox"><span>Salario negociable</span></label>
+      <label>¿Tu expectativa salarial es negociable?</label><select id="p-salaryNegotiable" required><option value="">Seleccionar</option><option value="true">Sí</option><option value="false">No</option></select>
       <div class="actions"><button type="submit">Guardar cambios</button><button id="confirm-profile" class="secondary" type="button">Confirmar mi perfil</button></div>
     </form>
     <p class="muted" id="missing-fields"></p><div id="profile-message" aria-live="polite"></div>
@@ -116,13 +116,13 @@ function splitList(v){return v.split(",").map(x=>x.trim()).filter(Boolean)}
 function populateEditor(p={}) {
   for(const k of ["fullName","email","phone","city","province","workModality","workSchedule","availability","experienceSummary","educationSummary"]) if(p[k]!==undefined)$("p-"+k).value=p[k];
   for(const k of ["targetRoles","preferredLocations","skills","licenses"]) $("p-"+k).value=(p[k]||[]).join(", ");
-  $("p-hasExperience").checked=p.hasExperience===true;$("p-salaryNegotiable").checked=p.salaryNegotiable===true;$("p-salaryExpectation").value=p.salaryExpectation??"";
+  $("p-hasExperience").value=p.hasExperience===undefined?"":String(p.hasExperience);$("p-salaryNegotiable").value=p.salaryNegotiable===undefined?"":String(p.salaryNegotiable);$("p-salaryExpectation").value=p.salaryExpectation??"";
   for(const k of ["workExperience","education","languages"]) $("p-"+k).value=JSON.stringify(p[k]||[],null,2);
 }
 function collectProfile(){
  const p={};for(const k of ["fullName","email","phone","city","province","workModality","workSchedule","availability","experienceSummary","educationSummary"])p[k]=$("p-"+k).value.trim();
  for(const k of ["targetRoles","preferredLocations","skills","licenses"])p[k]=splitList($("p-"+k).value);
- p.hasExperience=$("p-hasExperience").checked;p.salaryNegotiable=$("p-salaryNegotiable").checked;
+ p.hasExperience=$("p-hasExperience").value===""?undefined:$("p-hasExperience").value==="true";p.salaryNegotiable=$("p-salaryNegotiable").value===""?undefined:$("p-salaryNegotiable").value==="true";
  if($("p-salaryExpectation").value!=="")p.salaryExpectation=Number($("p-salaryExpectation").value);
  for(const k of ["workExperience","education","languages"]){try{p[k]=JSON.parse($("p-"+k).value)}catch{throw new Error("Formato JSON inválido en "+k)}}
  return p;
