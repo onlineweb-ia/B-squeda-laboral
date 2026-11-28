@@ -48,7 +48,7 @@ export function validateCandidateProfileDraft(input: unknown): {
     const value = raw[key];
     if (value === undefined || value === null) return true;
     if (typeof value === "string") return value.trim().length === 0;
-    if (Array.isArray(value)) return false;
+    if (Array.isArray(value)) return key === "preferredLocations" && value.length === 0;
     return false;
   });
   const result = validateCandidateProfile(input);
