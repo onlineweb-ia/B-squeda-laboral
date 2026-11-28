@@ -50,12 +50,12 @@ if sqlite3 "$DB_FILE" "INSERT INTO candidate_auth VALUES ('candidate-test','hash
   exit 1
 fi
 
-if sqlite3 "$DB_FILE" "INSERT INTO cv_documents VALUES ('cv-bad','candidate-test','private/cv-bad','bad.txt','text/plain',100,'digest','uploaded','now','now',NULL);" >/dev/null 2>&1; then
+if sqlite3 "$DB_FILE" "INSERT INTO cv_documents (id,candidate_id,r2_key,original_file_name,content_type,size_bytes,sha256,status,created_at,updated_at,deleted_at) VALUES ('cv-bad','candidate-test','private/cv-bad','bad.txt','text/plain',100,'digest','uploaded','now','now',NULL);" >/dev/null 2>&1; then
   echo "ERROR: non-PDF content type was accepted"
   exit 1
 fi
 
-if sqlite3 "$DB_FILE" "INSERT INTO cv_documents VALUES ('cv-large','candidate-test','private/cv-large','large.pdf','application/pdf',10485761,'digest','uploaded','now','now',NULL);" >/dev/null 2>&1; then
+if sqlite3 "$DB_FILE" "INSERT INTO cv_documents (id,candidate_id,r2_key,original_file_name,content_type,size_bytes,sha256,status,created_at,updated_at,deleted_at) VALUES ('cv-large','candidate-test','private/cv-large','large.pdf','application/pdf',10485761,'digest','uploaded','now','now',NULL);" >/dev/null 2>&1; then
   echo "ERROR: oversized CV was accepted"
   exit 1
 fi
