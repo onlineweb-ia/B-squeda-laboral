@@ -17,18 +17,14 @@ export function validateCvUpload(input: CvUploadInput): CvUploadValidation {
   if (input.bytes.byteLength > MAX_CV_BYTES) errors.push("FILE_TOO_LARGE");
 
   // The PDF header is permitted within the first 1,024 bytes by the PDF specification.
-  const headerFound = PDF_SIGNATURE.some((_, offset) =>
-    offset === 0 && input.bytes.byteLength >= PDF_SIGNATURE.length
-      ? PDF_SIGNATURE.every((byte, i) => input.bytes[i] === byte)
-      : false
-  ) || findPdfHeader(input.bytes);
+  const headerFound = findPdfHeader(input.bytes);
   if (!headerFound) errors.push("PDF_SIGNATURE_INVALID");
   return { valid: errors.length === 0, errors };
 }
 
 function findPdfHeader(bytes: Uint8Array): boolean {
   const limit = Math.min(bytes.byteLength - PDF_SIGNATURE.length, 1024);
-  for (let start = 1; start <= limit; start += 1) {
+  for (let start = 0; start <= limit; start += 1) {
     if (PDF_SIGNATURE.every((byte, index) => bytes[start + index] === byte)) return true;
   }
   return false;
