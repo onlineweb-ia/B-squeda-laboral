@@ -27,6 +27,7 @@ Este repositorio se despliega como **Worker**, no como Pages. El nombre configur
 - Comando de compilación: vacío.
 - Comando de despliegue: `npm run deploy`. Este script aplica primero las migraciones D1 pendientes en orden (`wrangler d1 migrations apply busqueda-laboral-db --remote`) y solo si terminan correctamente ejecuta `wrangler deploy`.
 - La vista previa no es necesaria para la primera validación.
+- La conexión inicial de Workers Builds se completó; este commit activa la primera compilación de producción.
 
 Wrangler empaqueta `src/worker.ts`. No configurar `npm run build` como comando de compilación de Workers Builds: el script TypeScript actual emite archivos a `dist/`, no el bundle que despliega Wrangler.
 
