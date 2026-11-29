@@ -673,7 +673,7 @@ async function downloadCandidateCv(request: Request, env: WorkerEnv, documentId:
 
 export async function handleRequest(request: Request, env: WorkerEnv): Promise<Response> {
   const url = new URL(request.url);
-  if ((url.pathname === "/" || url.pathname === "/candidato") && request.method === "GET" && env.ASSETS) {
+  if ((url.pathname === "/" || url.pathname === "/candidato" || url.pathname === "/candidate-portal.html") && request.method === "GET" && env.ASSETS) {
     return env.ASSETS.fetch(new Request(new URL("/candidate-portal.html", request.url), request));
   }
   if (url.pathname === "/health") {
