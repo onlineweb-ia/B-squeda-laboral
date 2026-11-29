@@ -12,7 +12,7 @@
     {
       "binding": "DB",
       "database_name": "busqueda-laboral-db",
-      "database_id": "REPLACE_WITH_D1_DATABASE_ID",
+      "database_id": "8d0f78cf-3ffe-4c54-9887-59b302d4a862",
       "migrations_dir": "db/migrations"
     }
   ]
