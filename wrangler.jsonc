@@ -1,0 +1,19 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "b-squeda-laboral",
+  "main": "src/worker.ts",
+  "compatibility_date": "2026-11-28",
+  "assets": {
+    "directory": "./public/",
+    "binding": "ASSETS",
+    "run_worker_first": false
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "busqueda-laboral-db",
+      "database_id": "8d0f78cf-3ffe-4c54-9887-59b302d4a862",
+      "migrations_dir": "db/migrations"
+    }
+  ]
+}

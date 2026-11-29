@@ -671,15 +671,26 @@ async function downloadCandidateCv(request: Request, env: WorkerEnv, documentId:
   }
 }
 
+function normalizeRoutePath(pathname: string): string {
+  let decoded = pathname;
+  try { decoded = decodeURIComponent(pathname); } catch { /* Keep malformed paths unmatched. */ }
+  return decoded
+    .replace(/[\u200B-\u200F\u2060\uFEFF]/g, "")
+    .replace(/\/+$/, "") || "/";
+}
+
 export async function handleRequest(request: Request, env: WorkerEnv): Promise<Response> {
   const url = new URL(request.url);
-  if ((url.pathname === "/" || url.pathname === "/candidato") && request.method === "GET" && env.ASSETS) {
+  // Normalize invisible formatting characters and trailing slashes so copied mobile links
+  // cannot turn the public portal route into a false 404.
+  const pathname = normalizeRoutePath(url.pathname);
+  if ((pathname === "/" || pathname === "/candidato" || pathname === "/candidate-portal" || pathname === "/candidate-portal.html") && request.method === "GET" && env.ASSETS) {
     return env.ASSETS.fetch(new Request(new URL("/candidate-portal.html", request.url), request));
   }
-  if (url.pathname === "/health") {
+  if (pathname === "/health") {
     return request.method === "GET" ? json({ status: "ok" }) : json({ error: "METHOD_NOT_ALLOWED" }, 405);
   }
-  if (url.pathname === "/ready") {
+  if (pathname === "/ready") {
     if (request.method !== "GET") return json({ error: "METHOD_NOT_ALLOWED" }, 405);
     if (!env.DB) return json({ status: "not_ready" }, 503);
     try {
@@ -687,40 +698,40 @@ export async function handleRequest(request: Request, env: WorkerEnv): Promise<R
       return json({ status: "ready" });
     } catch { return json({ status: "not_ready" }, 503); }
   }
-  if (url.pathname === "/api/privacy/deletion-status") {
+  if (pathname === "/api/privacy/deletion-status") {
     return request.method === "GET" ? getCandidateDeletionStatus(request, env) : json({ error: "METHOD_NOT_ALLOWED" }, 405);
   }
-  if (url.pathname === "/api/privacy/delete") {
+  if (pathname === "/api/privacy/delete") {
     return request.method === "POST" ? deleteCandidateData(request, env) : json({ error: "METHOD_NOT_ALLOWED" }, 405);
   }
-  if (url.pathname === "/api/privacy/export") {
+  if (pathname === "/api/privacy/export") {
     return request.method === "GET" ? exportCandidateData(request, env) : json({ error: "METHOD_NOT_ALLOWED" }, 405);
   }
-  const cvDownloadMatch = url.pathname.match(/^\/api\/privacy\/cv\/([A-Za-z0-9_-]{16,80})$/);
+  const cvDownloadMatch = pathname.match(/^\/api\/privacy\/cv\/([A-Za-z0-9_-]{16,80})$/);
   if (cvDownloadMatch) {
     return request.method === "GET" ? downloadCandidateCv(request, env, cvDownloadMatch[1]) : json({ error: "METHOD_NOT_ALLOWED" }, 405);
   }
-  if (url.pathname === "/api/auth/register") {
+  if (pathname === "/api/auth/register") {
     return request.method === "POST" ? register(request, env) : json({ error: "METHOD_NOT_ALLOWED" }, 405);
   }
-  if (url.pathname === "/api/auth/login") {
+  if (pathname === "/api/auth/login") {
     return request.method === "POST" ? login(request, env) : json({ error: "METHOD_NOT_ALLOWED" }, 405);
   }
-  if (url.pathname === "/api/auth/logout") {
+  if (pathname === "/api/auth/logout") {
     return request.method === "POST" ? logout(request, env) : json({ error: "METHOD_NOT_ALLOWED" }, 405);
   }
-  if (url.pathname === "/api/cv/upload") {
+  if (pathname === "/api/cv/upload") {
     return request.method === "POST" ? uploadCv(request, env) : json({ error: "METHOD_NOT_ALLOWED" }, 405);
   }
-  if (url.pathname === "/api/profile/draft") {
+  if (pathname === "/api/profile/draft") {
     return request.method === "POST" ? createManualProfileDraft(request, env) : json({ error: "METHOD_NOT_ALLOWED" }, 405);
   }
-  if (url.pathname === "/api/cv/draft") {
+  if (pathname === "/api/cv/draft") {
     if (request.method === "GET") return getCvDraft(request, env);
     if (request.method === "PUT") return updateCvDraft(request, env);
     return json({ error: "METHOD_NOT_ALLOWED" }, 405);
   }
-  if (url.pathname === "/api/profile/confirm") {
+  if (pathname === "/api/profile/confirm") {
     return request.method === "POST" ? confirmCandidateProfile(request, env) : json({ error: "METHOD_NOT_ALLOWED" }, 405);
   }
   return json({ error: "NOT_FOUND" }, 404);

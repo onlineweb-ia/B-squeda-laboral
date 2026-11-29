@@ -6,10 +6,12 @@
   "scripts": {
     "build": "tsc",
     "typecheck": "tsc --noEmit",
-    "test": "npm run build && node --test tests/*.test.js"
+    "test": "npm run build && node --test tests/*.test.js",
+    "deploy": "wrangler d1 migrations apply busqueda-laboral-db --remote && wrangler deploy"
   },
   "devDependencies": {
-    "typescript": "^5.7.3"
+    "typescript": "^5.7.3",
+    "wrangler": "^4.0.0"
   },
   "dependencies": {
     "unpdf": "2.2.1"
