@@ -43,3 +43,30 @@ test("unknown routes and unsupported methods are rejected", async () => {
   assert.equal(method.status, 405);
   assert.equal(method.headers.get("content-type"), "application/json; charset=utf-8");
 });
+
+test("candidate portal asset is served on root, alias, and direct asset path", async () => {
+  const requested = [];
+  const ASSETS = {
+    async fetch(assetRequest) {
+      const url = new URL(assetRequest.url);
+      requested.push(url.pathname);
+      if (url.pathname !== "/candidate-portal.html") return new Response("missing", { status: 404 });
+      return new Response("<!doctype html><title>Mi perfil laboral</title>", {
+        status: 200,
+        headers: { "content-type": "text/html; charset=utf-8" }
+      });
+    }
+  };
+
+  for (const path of ["/", "/candidato", "/candidate-portal.html"]) {
+    const response = await handleRequest(request(path), { ASSETS });
+    assert.equal(response.status, 200, path);
+    assert.match(await response.text(), /Mi perfil laboral/);
+  }
+  assert.deepEqual(requested, [
+    "/candidate-portal.html",
+    "/candidate-portal.html",
+    "/candidate-portal.html"
+  ]);
+});
+
