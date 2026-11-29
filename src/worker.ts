@@ -675,15 +675,15 @@ function normalizeRoutePath(pathname: string): string {
   let decoded = pathname;
   try { decoded = decodeURIComponent(pathname); } catch { /* Keep malformed paths unmatched. */ }
   return decoded
-    .replace(/[\\u200B-\\u200F\\u2060\\uFEFF]/g, "")
-    .replace(/\\/+$/, "") || "/";
+    .replace(/[\u200B-\u200F\u2060\uFEFF]/g, "")
+    .replace(/\/+$/, "") || "/";
 }
 
 export async function handleRequest(request: Request, env: WorkerEnv): Promise<Response> {
   const url = new URL(request.url);
   // Normalize invisible formatting characters and trailing slashes so copied mobile links
   // cannot turn the public portal route into a false 404.
-  const pathname = normalizeRoutePath(pathname);
+  const pathname = normalizeRoutePath(url.pathname);
   if ((pathname === "/" || pathname === "/candidato" || pathname === "/candidate-portal" || pathname === "/candidate-portal.html") && request.method === "GET" && env.ASSETS) {
     return env.ASSETS.fetch(new Request(new URL("/candidate-portal.html", request.url), request));
   }
